@@ -29,12 +29,15 @@ export interface ArchiveRow extends ArchiveFacts {
   firstSeenAt: number;
   lastSeenAt: number;
   onDevice: 0 | 1;
+  /** When this phone first saw it on the MiFi; null if only the cloud had it. */
+  mifiSeenAt: number | null;
   rev: number;
-  /** The `rev` the cloud confirmed; 0 before the first upload. */
+  /**
+   * The `rev` the cloud confirmed. 0 before the first upload; -1 if the cloud
+   * may have a copy that has to be compared again.
+   */
   cloudRev: number;
 }
-
-export type ArchiveKey = Pick<ArchiveFacts, "box" | "idx" | "date" | "phone">;
 
 export interface RestoredRow extends ArchiveFacts {
   firstSeenAt: number;
@@ -52,6 +55,15 @@ export interface Acknowledgement {
   stored: number;
   /** The cloud kept another copy instead of ours. */
   refused: boolean;
+}
+
+/** How far this archive has followed the server's changes. */
+export interface CloudState {
+  /** The data key `cursor` and every `cloudRev` belong to. */
+  keyId: string;
+  cursor: number;
+  /** Tells this cursor from the same number in a restored server's history. */
+  tag: string | null;
 }
 
 interface ArchiveFile {
@@ -98,8 +110,10 @@ async function open(): Promise<SQLiteDatabase> {
     const version = await db.getFirstAsync<{ user_version: number }>(
       "PRAGMA user_version",
     );
-    if ((version?.user_version ?? 0) < sql.SCHEMA_VERSION) {
-      await db.execAsync(sql.CREATE_SCHEMA);
+    const current = version?.user_version ?? 0;
+    if (current < sql.SCHEMA_VERSION) {
+      const upgrade = current > 0 ? sql.UPGRADE_SCHEMA : "";
+      await db.execAsync(`BEGIN; ${upgrade} ${sql.CREATE_SCHEMA} COMMIT;`);
     }
     return db;
   } catch (e) {
@@ -194,12 +208,6 @@ export async function eraseMessages(messages: SmsMessage[]): Promise<void> {
   await (await archive()).runAsync(sql.ERASE, toKeys(messages));
 }
 
-export async function eraseRows(rows: ArchiveRow[]): Promise<void> {
-  await (
-    await archive()
-  ).runAsync(sql.ERASE_ROWS, JSON.stringify(rows.map((r) => r.id)));
-}
-
 export async function pendingRows(limit: number): Promise<ArchiveRow[]> {
   return (await archive()).getAllAsync<ArchiveRow>(sql.SELECT_PENDING, limit);
 }
@@ -223,13 +231,38 @@ export async function acknowledge(acks: Acknowledgement[]): Promise<void> {
   await (await archive()).runAsync(sql.ACKNOWLEDGE, JSON.stringify(acks));
 }
 
-export async function restoreRows(rows: RestoredRow[]): Promise<void> {
-  await (await archive()).runAsync(sql.RESTORE, JSON.stringify(rows));
+/** Returns how many rows changed. */
+export async function restoreRows(rows: RestoredRow[]): Promise<number> {
+  const { changes } = await (
+    await archive()
+  ).runAsync(sql.RESTORE, JSON.stringify(rows));
+  return changes;
 }
 
-/** Marks everything as not uploaded, except the messages in `held`. */
-export async function resetCloudState(held: ArchiveKey[]): Promise<void> {
-  await (await archive()).runAsync(sql.RESET_CLOUD, JSON.stringify(held));
+/** For messages the cloud already lists as deleted. */
+export async function dropRows(rows: ArchiveRow[]): Promise<void> {
+  await (
+    await archive()
+  ).runAsync(sql.DROP_ROWS, JSON.stringify(rows.map((r) => r.id)));
+}
+
+export async function readCloudState(): Promise<CloudState | null> {
+  return (await archive()).getFirstAsync<CloudState>(sql.SELECT_CLOUD_STATE);
+}
+
+export async function saveCloudState(state: CloudState): Promise<void> {
+  await (
+    await archive()
+  ).runAsync(sql.SAVE_CLOUD_STATE, state.keyId, state.cursor, state.tag);
+}
+
+/** Marks everything as not uploaded, to compare with the cloud from scratch. */
+export async function resetCloudState(keyId: string): Promise<CloudState> {
+  // In this order, so that an interrupted reset is noticed and redone.
+  await (await archive()).runAsync(sql.RESET_CLOUD);
+  const state = { keyId, cursor: 0, tag: null };
+  await saveCloudState(state);
+  return state;
 }
 
 export async function readStats(): Promise<ArchiveStats> {

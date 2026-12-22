@@ -35,13 +35,25 @@ async function readSlots(
   };
 }
 
+/**
+ * Whether this phone saw all of them leave the MiFi. One that came from the
+ * backup may still be there.
+ */
+async function haveLeftMifi(messages: SmsMessage[]): Promise<boolean> {
+  if (!messages.every((m) => m.archived)) return false;
+  const chosen = new Set(messages.map(slotKey));
+  return (await readRows())
+    .filter((row) => chosen.has(slotKey(toMessage(row))))
+    .every((row) => row.onDevice === 0 && row.mifiSeenAt !== null);
+}
+
 /** Deletes messages from the MiFi, this phone and the backup. */
 export function deleteEverywhere(
   client: HiLinkClient,
   messages: SmsMessage[],
 ): Promise<void> {
   return withSmsSession(async () => {
-    const slotOf = messages.every((m) => m.archived)
+    const slotOf = (await haveLeftMifi(messages))
       ? () => "gone"
       : await readSlots(client);
     const kept = messages.filter((m) => slotOf(m) === "changed");

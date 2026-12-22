@@ -131,7 +131,7 @@ export function useSyncNow() {
   const refresh = useRefreshArchive();
   return useMutation({
     mutationFn: syncBackup,
-    onSettled: () => refresh(false),
+    onSettled: (changed) => refresh(changed === true),
   });
 }
 
@@ -143,7 +143,7 @@ export function useConnectBackup() {
       ...login
     }: BackupLogin & { mode: ConnectMode }) => {
       const unreadable = await connectBackup(login, mode);
-      void syncBackup().then(() => refresh(false));
+      void syncBackup().then(refresh);
       return unreadable;
     },
     onSuccess: (unreadable) => {
@@ -196,8 +196,7 @@ export function useBackupRunner() {
   const run = useRef(() => Promise.resolve());
   useEffect(() => {
     run.current = async () => {
-      await syncBackup();
-      await refresh(false);
+      await refresh(await syncBackup());
       const due = Date.now() - lastCleanup.current > CLEANUP_RETRY_MS;
       if (!connected || !autoCleanup || cleaning || !due) return;
       if (used < CLEANUP_START || useBackup.getState().error) return;
