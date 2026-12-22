@@ -28,6 +28,7 @@ export function SmsNotifier() {
       // notify them once the rest loads.
       if (data.error) return;
       seenRef.current = new Set(data.messages.map(messageKey));
+      void notifyArrivals([], data);
       return;
     }
     const seen = seenRef.current;
@@ -35,7 +36,7 @@ export function SmsNotifier() {
       (m) => m.Smstat === 0 && !seen.has(messageKey(m)),
     );
     for (const m of data.messages) seen.add(messageKey(m));
-    void notifyArrivals(fresh);
+    void notifyArrivals(fresh, data);
   }, [all.data]);
 
   const response = Notifications.useLastNotificationResponse();
