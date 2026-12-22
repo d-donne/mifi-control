@@ -64,8 +64,8 @@ function GroupCard({
         accessibilityHint={`Opens all ${title.toLowerCase()} settings`}
         className="flex-row items-center gap-3 px-4 py-3 data-[active=true]:opacity-70"
       >
-        <Box className="h-9 w-9 items-center justify-center rounded-xl bg-primary/15">
-          <Icon size={18} color={colors.primary} strokeWidth={1.9} />
+        <Box className="h-9 w-9 items-center justify-center rounded-xl bg-secondary">
+          <Icon size={18} color={colors.foreground} strokeWidth={1.9} />
         </Box>
         <VStack className="flex-1">
           <Text className="text-[15px] font-semibold text-foreground">
