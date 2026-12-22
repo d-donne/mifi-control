@@ -1,12 +1,10 @@
-# SMS backup — research
+# SMS backup — design
 
-_Research only, 2026-11-04. Nothing has been written to or deleted from the MiFi; no code exists yet._
+Built in December 2026 from research in November. Where this page and the code differ, the code is right. Code map: [`../docs/architecture.md`](../docs/architecture.md). Server setup: [`../worker/README.md`](../worker/README.md).
 
-Goal: keep every SMS forever, off the MiFi, so old messages can later be removed from the device without loss. The device holds 500 messages; when it's full, new SMS stop arriving.
+**Goal:** keep every SMS forever, off the MiFi, so old messages can leave the device without loss. It holds 500 messages, and when it's full new ones stop arriving.
 
-Constraints set by the owner: local first, then cloud (Cloudflare or Google Drive); strongest encryption that costs no noticeable speed; a message leaves the device only once **both** the local and the cloud copy exist; no deletions until the design is agreed.
-
----
+**Owner's rules:** local first, then cloud; strong encryption with no noticeable cost in speed; a message leaves the MiFi only once both the local and the cloud copy exist.
 
 ## Measured on the device (2026-11-04)
 
@@ -26,146 +24,79 @@ Read through the running app's own session (Metro CDP, see `PROJECT.md` → Runn
 | Multipart                | 386 of 484 are multipart; none currently has empty content                                                   | Content can still change while a message is reassembling                                     |
 | Clock                    | Received stamps carry the sending centre's zone (see `sms-research.md`); sent stamps the sending app's clock | Archive raw stamps (below)                                                                   |
 
----
+## How it works
 
-## Record identity and contents
-
-**Identity:** `id = HMAC-SHA256(idKey, box | Index | Date | Phone)`, hex.
-
-- Unique on the device today. A reused slot gets a new `Date`, so it gets a new `id`.
-- Opaque to the cloud: the server never sees numbers or times.
-- The 4 identical MobileMoney pairs stay two records, as on the device.
-- `contentHash = SHA-256(Content)` is stored alongside, to detect changes and to verify before any delete.
-
-**Mutable while on the device:** `Content` (multipart fill-in), `Smstat` (read state, send status). Later fetches update the record. A message missing from a fetch **never** changes or removes its record: `fetchAllSms` returns partial results with `error` set.
-
-**Fields to archive.** Raw facts, so derived values can be recomputed when the clock logic changes again (it has changed three times):
-
-| Field                                              | Why                                                                               |
-| -------------------------------------------------- | --------------------------------------------------------------------------------- |
-| `box`, `Index`, `Phone`, `Content`, `Date`         | The device's own data, `Date` raw (zone unknown)                                  |
-| `SmsType`, `Smstat`, `Sca`, `SaveType`, `Priority` | Complete copy; `SmsType` marks delivery reports                                   |
-| `firstSeenAt`                                      | Phone clock when the app first saw it: ground truth for the clock offset          |
-| `seenLive`                                         | First seen by a poll < 90 s after the previous one (the `learnOffsets` condition) |
-| `lastSeenOnDeviceAt`, `removedFromDeviceAt`        | Device presence; the second is only ever set by our own verified delete           |
-| `contentHash`, `schema`                            | Verification; format version                                                      |
-
-Not stored: the corrected `time`. It's derived at read time from `Date` + the learned offset. The learned offsets (`mifi.smsOffsets`, today only in SecureStore) get backed up as a separate small record.
-
-Delivery reports are archived too. The MiFi drops some minutes after they arrive (`sms-research.md`), so the archive is the only lasting copy.
-
----
-
-## Architecture: local first
-
-```
-MiFi ──fetch──▶ ingest ──▶ local DB (SQLCipher)  ──outbox──▶ cloud (ciphertext only)
-                                   ▲                              │
-                                   └──────── ack per id ──────────┘
-```
-
-- **Local DB is the source of truth** for history: `expo-sqlite` with `useSQLCipher`. Each fetch upserts in one transaction. The UI later reads from here and merges live device state (pending sends).
-- **Outbox:** a column `cloudAckHash` (the `contentHash` the cloud confirmed). A row needs uploading when it's null or differs. Uploads retry on failure.
-- **Why local first is required, not optional:** the phone reaches the cloud through the MiFi's own data. When the bundle runs out (exactly when top-up and MoMo messages arrive) or mobile data is off, only the local copy exists.
-- **Background:** `expo-background-task` (Android WorkManager) runs no more often than every 15 min, only with network, and opportunistically; vendors may kill it. It needs the phone on the MiFi's Wi-Fi and must log in, which takes over the device's single session (web UI users get logged out). Treat it as a bonus; capture is guaranteed only while the app is open. Messages aren't lost while the app is closed; they just wait on the device, which is why the cleanup threshold has to leave about two weeks of headroom.
-- **Side benefit:** with an archive, polls can stop paging once a full page is already known (date order per box), instead of re-reading about 10 pages per box. A full sweep still runs before any cleanup.
-
----
-
-## Cloud: Cloudflare (recommended) vs Google Drive
-
-| Need                                    | Cloudflare Worker + D1                                                                    | Google Drive                                                                                                                                           |
-| --------------------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Per-record ack (safe-delete rule)       | Idempotent `INSERT … ON CONFLICT` by `id`; the response lists stored `id` + `contentHash` | File store: acks per uploaded file; per-record state has to be rebuilt client-side                                                                     |
-| Mutable records (multipart, read state) | Upsert                                                                                    | Append new files, merge on restore, compact periodically                                                                                               |
-| Recovery from our own bugs              | D1 Time Travel: point-in-time restore, 7 days free                                        | Revisions per file; `appDataFolder` files can't be trashed                                                                                             |
-| Auth                                    | Ours: bearer key derived from the passphrase; no SDK                                      | Google Sign-In + OAuth client per signing key (SHA-1); the free RN module uses Google's deprecated legacy Android SDK; manual token refresh on Android |
-| Risk of the backup vanishing            | Only if the Cloudflare account is lost                                                    | `appDataFolder` is **deleted when the user disconnects the app** in Drive settings; `drive.file` files are visible and deletable by the user           |
-| Cost at this volume                     | Free (100k requests/day, 100k rows written/day, 500 MB DB)                                | Free (counts toward the 15 GB account quota)                                                                                                           |
-| Work to build                           | A small Worker (two endpoints) + `wrangler deploy`                                        | No server, but a sign-in flow, a file format and merge logic                                                                                           |
-
-**Recommendation: Cloudflare Worker + D1.** The safe-delete rule needs a server that confirms each record by `id` and content hash. A database does that in one query; on Drive we'd have to rebuild it. Drive's hidden folder can also disappear with one click in Drive settings.
-
-Drive can come later as an independent second copy: one encrypted snapshot file under `drive.file` (non-sensitive scope, basic verification only).
-
-Worker surface (sketch):
-
-- `PUT /records`: batch `{ id, v, blob }`. Upsert where `v` is newer. Returns `[{ id, contentHashTag }]`. The tag is an HMAC the client can check, so the hash isn't readable by the server.
-- `GET /records?since=<cursor>`: for restore on a new phone.
-- `GET/PUT /keyring`: the wrapped data key (below).
-- Table: `id TEXT PRIMARY KEY, v INTEGER, blob BLOB, tag TEXT, updated_at INTEGER`.
-
-Auth: `Authorization: Bearer <authKey>`; the Worker stores only `SHA-256(authKey)` as a secret and compares in constant time. Add rate limiting.
-
----
+- **Local first.** The phone reaches the cloud through the MiFi's own data. When the bundle runs out, exactly when top-up and MoMo messages arrive, only the local copy exists. So every fetch goes into an SQLCipher database on the phone, and the UI reads from it.
+- **Identity:** `HMAC-SHA256(id key, [box, Index, Date, Phone])`. It's the same on every phone and tells the server nothing. Text isn't part of it: long messages fill in later, and four MobileMoney pairs on the device have identical text.
+- **Raw facts only.** Rows keep the MiFi's own `Date`, never the corrected time, because the clock logic has changed three times. A message missing from an incomplete fetch never changes its row.
+- **Revisions:** each row has a `rev` and the `cloudRev` the server confirmed; it needs uploading when they differ. An upload names the revision it started from, so the server returns its own copy if another phone changed the message first.
+- **Two-way sync:** the server numbers every change and remembers deletions. A phone asks for what's new since its last number. A tag tells it when the server was restored from an older copy, and then it compares everything again.
+- **Delete** removes a message from the MiFi, the phone and the backup.
 
 ## Encryption
 
-End to end: the cloud stores only ciphertext and opaque ids. Plain text exists only in memory on the phone.
-
-**Keys** (envelope encryption: changing the passphrase doesn't re-encrypt anything):
+The server stores only ciphertext and opaque ids.
 
 ```
-passphrase ─Argon2id(salt)─▶ master (64 B)
-                               ├─HKDF "kek"  ─▶ KEK  ── wraps ──┐
-                               └─HKDF "auth" ─▶ authKey (Worker) │
-random DEK (32 B) ◀── unwrapped by KEK ─────────────────────────┘
-   ├─HKDF "record" ─▶ recordKey   AES-256-GCM per record
-   ├─HKDF "id"     ─▶ idKey       HMAC record ids / tags
-   └─HKDF "db"     ─▶ dbKey       SQLCipher raw key
+password ─Argon2id(salt)─▶ root   (a generated code is the root itself)
+                            ├─HKDF─▶ access token (server keeps its SHA-256)
+                            └─HKDF─▶ wrapping key ── locks ──┐
+keyring on the server: data key + id key ◀───────────────────┘
+   data key ─HKDF─▶ record key (AES-256-GCM) and key id
 ```
 
-- **Argon2id** (memory-hard, PHC winner): start at 64 MiB, 3 passes, parallelism 4. Tune so it takes about 1 s on the phone. It runs **only** at setup, passphrase change and restore on a new phone, never on launch.
-- **Daily use:** the DEK is cached in SecureStore (Keystore-backed), so opening the app costs nothing. SecureStore is wiped on uninstall and Expo's docs say not to treat it as the only copy of critical data. The wrapped DEK is therefore stored in the cloud (`/keyring`) and the passphrase recovers it. Losing the passphrase **and** the phone loses the backup, by design. Write the passphrase down.
-- **Records:** AES-256-GCM, random 96-bit nonce per encryption, 128-bit tag. The 2³²-encryptions-per-key limit is far beyond this volume.
-  - AAD = `id | v | schema`, so a blob can't be moved to another record or have its version changed. A server serving an old version consistently isn't detected; restore takes the highest `v` it sees, and the local DB stays authoritative.
-  - Plaintext = JSON of the fields above, padded to a 256-byte bucket so ciphertext length doesn't reveal message length.
-- **Local DB:** SQLCipher with `PRAGMA key = "x'<64 hex>'"` (a raw key skips SQLCipher's own per-open PBKDF2). Check `PRAGMA cipher_version` right after opening and **refuse to write** if it returns nothing: without SQLCipher in the binary (Expo Go, forgotten rebuild), `PRAGMA key` is silently ignored and the DB is written in plain text. Android Auto Backup then only ever copies ciphertext.
-- **Speed:** AES-GCM is native (`expo-crypto` `aesEncryptAsync`; ARMv8 has AES instructions), microseconds per SMS. SQLCipher overhead is negligible at thousands of rows. The only slow step is Argon2id, done once.
-- **Libraries:**
-  - `expo-crypto` (installed): AES-256-GCM (`AESEncryptionKey`, `aesEncryptAsync` / `aesDecryptAsync`, `AESSealedData`) and SHA-256. It has **no HMAC, HKDF or password KDF**. Also, its docs say `getRandomBytes` falls back to `Math.random` in development, so don't use it for keys, salts or nonces. Use `AESEncryptionKey.generate()` and let `aesEncryptAsync` generate nonces.
-  - `react-native-quick-crypto` (Margelo, native, New Architecture, needs a dev build): Argon2id (async `argon2`), HKDF, HMAC, secure random bytes. It's needed anyway for Argon2id; using it for everything except AES would be fine too.
-  - Why not XChaCha20-Poly1305: no gain over hardware AES-GCM with random nonces at this volume, and it isn't in `expo-crypto`.
-- **What still leaks to Cloudflare:** upload times, record count, padded sizes, and which records change. Not numbers, senders, text or SMS times.
+- **Password:** your own, one Google suggests, or a random code the app generates. Argon2id uses 64 MiB, 3 passes and parallelism 4. It runs only when connecting or changing the password.
+- **A new password** only re-locks the keyring. **Replacing the data key** encrypts every message again and switches over once all are uploaded. The id key stays, so messages deleted earlier are still recognised.
+- **Losing the password and every connected phone loses the backup,** by design.
+- **Records:** random nonce, with the id and revision authenticated so a copy can't be moved or relabelled. Padded to 256 bytes to hide the length.
+- **Local database:** its own random key in SecureStore, unrelated to the password.
+- **Libraries:** `expo-crypto` for AES and key generation (its docs say `getRandomBytes` can fall back to `Math.random` in development, so it isn't used for keys), `@noble/hashes` for HKDF, HMAC and SHA-256, `react-native-quick-crypto` for Argon2id.
+- **What Cloudflare can still see:** upload times, the number of records, padded sizes, and which records change.
+- **Server access:** the first password to connect owns the server. There is no rate limiting.
 
----
+## Leaving the MiFi
 
-## Safe-delete rule (for the future cleanup phase; nothing deletes yet)
+A message is deleted from the MiFi only when all of these hold:
 
-A message may be removed from the MiFi only when **all** hold:
+1. Its current revision is confirmed by the cloud, and it isn't still arriving (empty text).
+2. The cloud copy was just downloaded, decrypted and compared with the text on the phone.
+3. A listing taken just before still shows the same message in that slot. Slots are reused and `delete-sms` takes only a slot number, so this is the only guard against deleting a newer message.
 
-1. The local row is committed and its `contentHash` matches the latest device copy.
-2. The cloud acknowledged that `id` with that `contentHash` (`cloudAckHash` equals `contentHash`).
-3. It isn't a multipart message with empty content, and it isn't pending or unread.
-4. A fresh device read just before the delete shows the same `id` at that `Index`. Slots are reused and `delete-sms` takes only an `Index`, so this check is the only guard against deleting a new message that took the slot.
-5. Deletes run in the SMS write scope (`SMS_WRITE_SCOPE`), never alongside a fetch: the device keeps one session.
-6. After deleting, the next full fetch must not show that `id`. Only then set `removedFromDeviceAt`.
+"Free up space" goes from 400 used slots to 300, oldest first, and keeps the newest 5 per conversation and anything unread. That leaves about two weeks of room at 8 texts a day. The automatic version is off by default and runs only while the app is open.
 
-Policy numbers (from the measured rate): start cleanup at about 400 used and remove the oldest eligible messages down to about 300. That gives 100+ free slots, about 2 weeks at the current rate. Keep the newest few per conversation on the device so the web UI still shows context. Manual ("Free up space", with a preview) before any automatic run.
+## Why Cloudflare
 
----
+| Need                   | Cloudflare Worker + D1           | Google Drive                                                                                                |
+| ---------------------- | -------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Confirm each message   | One query                        | Files only; per-message state has to be rebuilt on the phone                                                |
+| Change a message later | Update a row                     | New files, merged on restore                                                                                |
+| Undo our own mistakes  | Point-in-time restore for 7 days | Revisions per file                                                                                          |
+| Losing the backup      | Only with the Cloudflare account | `appDataFolder` is deleted when the user disconnects the app; `drive.file` files can be deleted by the user |
+| Sign-in                | Our own token                    | Google Sign-In, one OAuth client per signing key                                                            |
+| Cost                   | Free at this volume              | Free, within the 15 GB quota                                                                                |
 
-## Open questions (verify before building)
+## Open questions
 
-- **What happens when the store is full?** Normally the modem refuses and the SMS centre retries until the message expires. Unknown for MTN here; not worth testing (it means losing messages).
-- **`SimUsed 6` with empty SIM boxes.** The SIM may hold six old messages the API doesn't list. A phone with the SIM inserted could show them. Only matters if they're wanted.
-- **The 4 identical MobileMoney pairs:** real double sends or a MiFi storage quirk? Either way they're kept as two records.
-- **Hermes performance** of `react-native-quick-crypto` Argon2id at 64 MiB on the owner's phone: measure, then tune.
-- **`react-native-quick-crypto` on SDK 58 / RN 0.88:** confirm against its release notes before installing (needs a dev client rebuild).
-- **Background task and the foreground client:** the task must reuse the live `HiLinkClient` when the app is running, or two logins will knock each other out.
+- **What happens to new texts when the MiFi is full?** Normally the network retries until they expire. Unknown here, and testing would lose messages.
+- **`SimUsed 6` with empty SIM boxes:** the SIM may hold six old messages the API doesn't list.
+- **Argon2id speed** on the owner's phone hasn't been measured.
 
----
+## Later: instant alerts on a second phone
 
-## Proposed phases (one commit each, after owner review)
+A second phone on the MiFi's Wi-Fi could be told about a new text by the Worker, which would push after another phone uploads it. Such pushes must show a notification: Android downgrades silent ones, so they can't be used just to wake the app.
 
-1. **Local archive:** SQLCipher DB, key setup (passphrase, Argon2id, DEK in SecureStore), ingest from every fetch. The UI is unchanged. Check: archive count = `LocalInbox + LocalOutbox`.
-2. **Cloudflare Worker + D1** and the outbox: upload, ack, restore on a fresh install.
-3. **UI reads the archive**, merging live device state. Old messages stay visible after they leave the device.
-4. **Storage card:** used / `LocalMax`, backed-up count, eligible-to-remove count. Read only.
-5. **Manual "Free up space"** under the safe-delete rule.
-6. **Background task** and automatic cleanup at the threshold, only after phase 5 has run cleanly.
+## Later: Google Drive for people who can't run a server
 
----
+The cloud backup needs a Worker that someone has to deploy, which rules out non-developers. Signing in with Google would let each person keep the backup in their own Drive, with no server to run and nobody holding other people's data.
+
+- **Keep:** the encryption, the password and the local archive. The Worker stays as the "use my own server" choice.
+- **Build:** Google sign-in, a file format for the encrypted records, merging on restore, and a way for "Free up space" to check each message's Drive copy before it leaves the MiFi. That check is the hardest part, because Drive stores files, not records.
+- **Decide first:** `appDataFolder` (hidden, but deleted when the user disconnects the app) or `drive.file` (visible, and the user can delete it). See "Why Cloudflare".
+
+Also considered:
+
+- **A "Deploy to Cloudflare" button:** less work, but it still needs a Cloudflare account, so it only helps technical people.
+- **One shared server:** the easiest for users, but whoever runs it stores strangers' data, handles abuse and shares one free quota.
 
 ## Sources
 
