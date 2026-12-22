@@ -1,9 +1,13 @@
 import { groupThreads, messageKey } from "@/components/sms/threads";
-import type { SmsMessage } from "@/src/api/types/sms";
+import { Smstat, type SmsMessage } from "@/src/api/types/sms";
+import type { AllSms } from "@/src/sms/capture";
+import { createQueue } from "@/src/sms/lock";
 import * as Notifications from "expo-notifications";
+import * as SecureStore from "expo-secure-store";
 import { notificationPrefsReady, useNotificationPrefs } from "./prefs";
 
 export const SMS_CHANNEL_ID = "sms";
+const STORAGE_KEY = "mifi.knownTexts";
 
 let handlerSet = false;
 
@@ -59,10 +63,39 @@ function notifyThread(
   });
 }
 
+/** Texts announced by this process, or already unread when it started. */
 const announced = new Set<string>();
+/**
+ * The unread texts of the last fetch, on disk: without the archive, nothing
+ * else tells a new text from an old one. Null until a first complete fetch.
+ */
+let known: Set<string> | null = null;
+let loaded = false;
 
-/** One notification per sender; a message is never announced twice. */
-export async function notifyArrivals(messages: SmsMessage[]): Promise<void> {
+async function loadKnown(): Promise<void> {
+  if (loaded) return;
+  const saved = await SecureStore.getItemAsync(STORAGE_KEY)
+    .then((raw): unknown => (raw ? JSON.parse(raw) : null))
+    .catch(() => null);
+  loaded = true;
+  if (!Array.isArray(saved)) return;
+  known = new Set(saved.map(String));
+  for (const key of known) announced.add(key);
+}
+
+async function saveKnown(unread: string[], complete: boolean): Promise<void> {
+  // A partial first list would get the older texts announced later.
+  if (!known && !complete) return;
+  const next = new Set(complete ? unread : [...(known ?? []), ...unread]);
+  const before = known;
+  if (before?.size === next.size && [...next].every((key) => before.has(key))) {
+    return;
+  }
+  known = next;
+  await SecureStore.setItemAsync(STORAGE_KEY, JSON.stringify([...next]));
+}
+
+async function announce(messages: SmsMessage[]): Promise<void> {
   const fresh = messages.filter((m) => !announced.has(messageKey(m)));
   for (const m of fresh) announced.add(messageKey(m));
   await notificationPrefsReady;
@@ -74,4 +107,26 @@ export async function notifyArrivals(messages: SmsMessage[]): Promise<void> {
       thread.lastMessage.Content,
     ).catch(() => undefined);
   }
+}
+
+const inOrder = createQueue();
+
+/**
+ * One notification per sender; a message is never announced twice. `arrived`
+ * is null when the archive couldn't tell which unread texts are new.
+ */
+export function notifyArrivals(
+  arrived: SmsMessage[] | null,
+  { messages, error }: Pick<AllSms, "messages" | "error">,
+): Promise<void> {
+  return inOrder(async () => {
+    await loadKnown();
+    const unread = messages.filter((m) => m.Smstat === Smstat.NEW);
+    const before = known;
+    const unlisted = before
+      ? unread.filter((m) => !before.has(messageKey(m)))
+      : [];
+    await announce(arrived ?? unlisted);
+    await saveKnown(unread.map(messageKey), !error).catch(() => undefined);
+  });
 }

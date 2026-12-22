@@ -67,10 +67,10 @@ async function run(full: boolean): Promise<boolean> {
   }
   let caughtUp = false;
   if (client) {
-    const { arrived, storage, error, archiveError, deferred } =
-      await captureSms(client);
-    await notifyArrivals(arrived);
-    caughtUp = !error && !archiveError && !deferred;
+    const capture = await captureSms(client);
+    const { arrived, storage, error, archiveError, deferred } = capture;
+    await notifyArrivals(archiveError ? null : arrived, capture);
+    caughtUp = !error && !deferred;
     if (storage) await checkStorage(storage).catch(() => undefined);
     await readBattery(client);
   }
