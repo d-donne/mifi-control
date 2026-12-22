@@ -71,7 +71,6 @@ interface BackupConfig extends BackupLogin, BackupSecrets {
 
 export interface BackupPrefs {
   autoCleanup: boolean;
-  background: boolean;
 }
 
 interface BackupState {
@@ -84,7 +83,7 @@ interface BackupState {
 
 export const useBackup = create<BackupState>()(() => ({
   config: null,
-  prefs: { autoCleanup: false, background: true },
+  prefs: { autoCleanup: false },
   error: null,
   passwordChanged: false,
 }));
@@ -116,10 +115,7 @@ async function hydrate(): Promise<void> {
                 : firstIdKey(config.dataKey),
           }
         : null,
-    prefs: {
-      autoCleanup: prefs.autoCleanup === true,
-      background: prefs.background !== false,
-    },
+    prefs: { autoCleanup: prefs.autoCleanup === true },
   });
 }
 

@@ -250,6 +250,21 @@ export class HiLinkClient {
     }
   }
 
+  /** For the login steps: only a NETWORK failure lets background checks sign in again. */
+  private async reach(
+    path: string,
+    opts?: Parameters<typeof xhrRequest>[1],
+  ): Promise<XhrResponse> {
+    try {
+      return await xhrRequest(`${this.baseUrl}${path}`, opts);
+    } catch (e) {
+      throw new HiLinkError(
+        `Couldn't reach MiFi at ${this.baseUrl} — are you connected to its Wi-Fi? (${String(e)})`,
+        NETWORK_ERROR_CODE,
+      );
+    }
+  }
+
   /**
    * Logs the user in.
    *
@@ -294,7 +309,7 @@ export class HiLinkClient {
       firstToken,
     );
 
-    const loginRes = await xhrRequest(`${this.baseUrl}/api/user/login`, {
+    const loginRes = await this.reach("/api/user/login", {
       method: "POST",
       headers: {
         "Content-Type": "text/xml; charset=UTF-8",
@@ -368,7 +383,7 @@ export class HiLinkClient {
    * single initial token from `TokInfo`.
    */
   private async trySesTokInfoFallback(): Promise<void> {
-    const res = await xhrRequest(`${this.baseUrl}/api/webserver/SesTokInfo`);
+    const res = await this.reach("/api/webserver/SesTokInfo");
     if (!res.ok) {
       throw new HiLinkError(
         `SesTokInfo fallback failed: HTTP ${res.status}`,
@@ -396,22 +411,13 @@ export class HiLinkClient {
 
   /**
    * GETs the device's HTML home page. Returns the body and the raw
-   * `Set-Cookie` header (if any). Network failures are wrapped in a
-   * user-friendly HiLinkError.
+   * `Set-Cookie` header (if any).
    */
   private async fetchHomePage(): Promise<{
     body: string;
     setCookie: string | null;
   }> {
-    let res;
-    try {
-      res = await xhrRequest(`${this.baseUrl}/`);
-    } catch (e) {
-      throw new HiLinkError(
-        `Couldn't reach MiFi at ${this.baseUrl} — are you connected to its Wi-Fi? (${String(e)})`,
-        NETWORK_ERROR_CODE,
-      );
-    }
+    const res = await this.reach("/");
 
     if (!res.ok) {
       throw new HiLinkError(

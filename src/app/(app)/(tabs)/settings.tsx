@@ -5,6 +5,7 @@ import {
   AppCard,
   AppearanceCard,
   NetworkCard,
+  NotificationsCard,
   WifiCard,
 } from "@/components/settings/SettingsCards";
 import { Box } from "@/components/ui/box";
@@ -68,6 +69,7 @@ export default function Settings() {
 
           <NetworkCard />
           <WifiCard />
+          <NotificationsCard />
           <AppearanceCard />
           <AppCard />
 

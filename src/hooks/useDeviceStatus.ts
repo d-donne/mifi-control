@@ -11,11 +11,11 @@ export const TRAFFIC_QUERY_KEY = ["traffic"] as const;
 export const DEVICE_INFO_QUERY_KEY = ["device"] as const;
 export const PLMN_QUERY_KEY = ["plmn"] as const;
 
-export function useStatus() {
+export function useStatus(refetchInterval = 8_000) {
   return useHiLinkQuery({
     queryKey: STATUS_QUERY_KEY,
     queryFn: (client) => getMonitoring(client, "status"),
-    refetchInterval: 8_000,
+    refetchInterval,
   });
 }
 

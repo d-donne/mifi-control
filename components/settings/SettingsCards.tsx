@@ -1,4 +1,5 @@
 import {
+  Bell,
   ChevronRight,
   CircleCheck,
   Globe,
@@ -29,6 +30,10 @@ import {
   useSetMobileData,
 } from "@/src/hooks/useMifiControls";
 import { usePalette } from "@/src/hooks/usePalette";
+import {
+  useCheckMinutes,
+  useNotificationPrefs,
+} from "@/src/notifications/prefs";
 import { PALETTE_IDS, PALETTES, type PaletteId } from "@/src/theme/palettes";
 import Constants from "expo-constants";
 import { useRouter, type Href } from "expo-router";
@@ -194,6 +199,26 @@ export function WifiCard() {
       title="Wi-Fi"
       summary={summary || undefined}
       href="/settings/wifi"
+    />
+  );
+}
+
+export function NotificationsCard() {
+  const background = useNotificationPrefs((s) => s.background);
+  const minutes = useCheckMinutes();
+
+  return (
+    <GroupCard
+      icon={Bell}
+      title="Notifications"
+      summary={
+        !background
+          ? "Only while the app is open"
+          : minutes === 1
+            ? "Checks about every minute"
+            : `Checks about every ${minutes} minutes`
+      }
+      href="/settings/notifications"
     />
   );
 }

@@ -1,11 +1,16 @@
+import { MifiWatch, WATCH_TASK, type WatchRun } from "@/modules/mifi-watch";
 import { HiLinkClient } from "@/src/api/main";
+import { getMonitoring } from "@/src/api/routes";
 import { useSession } from "@/src/hooks/useSession";
+import { checkBattery } from "@/src/notifications/battery";
 import { notifyArrivals } from "@/src/notifications/sms";
+import { checkStorage } from "@/src/notifications/storage";
 import * as BackgroundTask from "expo-background-task";
 import * as TaskManager from "expo-task-manager";
-import { AppState } from "react-native";
+import { AppRegistry, AppState } from "react-native";
 import { syncBackup } from "./backup";
 import { captureSms } from "./capture";
+import { createQueue } from "./lock";
 
 const TASK = "sms-backup";
 const INTERVAL_MIN = 15;
@@ -42,25 +47,57 @@ async function connectedClient(): Promise<HiLinkClient | null> {
   return useSession.getState().client;
 }
 
-async function run(): Promise<void> {
-  if (AppState.currentState === "active") return;
+async function readBattery(client: HiLinkClient): Promise<void> {
+  await getMonitoring(client, "status")
+    .then(checkBattery)
+    .catch(() => undefined);
+}
+
+/** True once every message on the MiFi has been read and announced. */
+async function run(full: boolean): Promise<boolean> {
+  if (AppState.currentState === "active") return false;
   const client = await connectedClient();
-  if (!useSession.getState().credentials) return;
+  if (!useSession.getState().credentials) {
+    MifiWatch?.stop();
+    return false;
+  }
+  if (!full) {
+    if (client) await readBattery(client);
+    return false;
+  }
+  let caughtUp = false;
   if (client) {
-    const { arrived } = await captureSms(client);
+    const { arrived, storage, error, archiveError, deferred } =
+      await captureSms(client);
     await notifyArrivals(arrived);
+    caughtUp = !error && !archiveError && !deferred;
+    if (storage) await checkStorage(storage).catch(() => undefined);
+    await readBattery(client);
   }
   await syncBackup();
+  return caughtUp;
 }
+
+const inOrder = createQueue();
 
 TaskManager.defineTask(TASK, async () => {
   try {
-    await run();
+    if (!MifiWatch?.isActive()) await inOrder(() => run(true));
     return BackgroundTask.BackgroundTaskResult.Success;
   } catch {
     return BackgroundTask.BackgroundTaskResult.Failed;
   }
 });
+
+AppRegistry.registerHeadlessTask(
+  WATCH_TASK,
+  () =>
+    async ({ unread, inbox, full }: WatchRun) => {
+      // Unconfirmed counts make the native side start this again later.
+      const caughtUp = await inOrder(() => run(full)).catch(() => false);
+      if (caughtUp) MifiWatch?.confirm(unread, inbox);
+    },
+);
 
 export async function setBackgroundChecks(enabled: boolean): Promise<void> {
   if (enabled) {

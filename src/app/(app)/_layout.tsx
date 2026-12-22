@@ -1,7 +1,10 @@
 import { HiLinkProvider } from "@/src/hooks/HiLinkProvider";
 import { useAppColors } from "@/src/hooks/useAppColors";
 import { useBackupRunner } from "@/src/hooks/useSmsBackup";
+import { BackgroundChecks } from "@/src/notifications/BackgroundChecks";
+import { BatteryNotifier } from "@/src/notifications/BatteryNotifier";
 import { SmsNotifier } from "@/src/notifications/SmsNotifier";
+import { StorageNotifier } from "@/src/notifications/StorageNotifier";
 import { Stack, type NativeStackNavigationOptions } from "expo-router";
 
 function BackupRunner() {
@@ -21,6 +24,9 @@ export default function AppLayout() {
   return (
     <HiLinkProvider>
       <SmsNotifier />
+      <BatteryNotifier />
+      <StorageNotifier />
+      <BackgroundChecks />
       <BackupRunner />
       <Stack
         screenOptions={{ headerShown: false, animation: "slide_from_right" }}
@@ -34,6 +40,7 @@ export default function AppLayout() {
         <Stack.Screen name="settings/device" options={sheet} />
         <Stack.Screen name="settings/network" options={sheet} />
         <Stack.Screen name="settings/wifi" options={sheet} />
+        <Stack.Screen name="settings/notifications" options={sheet} />
         <Stack.Screen name="settings/appearance" options={sheet} />
         <Stack.Screen name="settings/app" options={sheet} />
       </Stack>

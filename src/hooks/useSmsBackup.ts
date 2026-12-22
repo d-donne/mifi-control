@@ -12,7 +12,6 @@ import {
   type BackupLogin,
   type ConnectMode,
 } from "@/src/sms/backup";
-import { setBackgroundChecks } from "@/src/sms/background";
 import {
   CLEANUP_START,
   freeUpSpace,
@@ -185,12 +184,8 @@ export function useBackupRunner() {
   const { data, dataUpdatedAt } = useAllSms();
   const { mutate: cleanUp, isPending: cleaning } = useFreeUpSpace();
   const connected = useBackup((s) => s.config !== null);
-  const { autoCleanup, background } = useBackup((s) => s.prefs);
+  const autoCleanup = useBackup((s) => s.prefs.autoCleanup);
   const lastCleanup = useRef(0);
-
-  useEffect(() => {
-    setBackgroundChecks(background).catch(() => undefined);
-  }, [background]);
 
   const used = data?.storage ? slotsUsed(data.storage) : 0;
   const run = useRef(() => Promise.resolve());
