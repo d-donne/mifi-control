@@ -1,0 +1,7 @@
+CREATE TABLE deletions (
+  id TEXT PRIMARY KEY
+) WITHOUT ROWID;
+
+CREATE TABLE retired_keys (
+  key_id TEXT PRIMARY KEY
+) WITHOUT ROWID;
