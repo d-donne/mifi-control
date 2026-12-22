@@ -11,8 +11,8 @@ export default function TabsLayout() {
       screenOptions={{ lazy: true, lazyPreloadDistance: 1 }}
     >
       <TopTabs.Screen name="index" options={{ title: "Home" }} />
-      <TopTabs.Screen name="devices" options={{ title: "Devices" }} />
       <TopTabs.Screen name="sms" options={{ title: "SMS" }} />
+      <TopTabs.Screen name="devices" options={{ title: "Devices" }} />
       <TopTabs.Screen name="settings" options={{ title: "Settings" }} />
     </TopTabs>
   );
