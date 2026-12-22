@@ -1,4 +1,5 @@
 import { SmsType, Smstat, type SmsMessage } from "@/src/api/types/sms";
+import { isDeliveryReport } from "@/src/api/routes";
 import { str } from "@/src/api/utils";
 
 /** Pending, sent and failed messages are ours; NEW and READ are received. */
@@ -149,27 +150,51 @@ export function smsSegments(text: string): number {
 
 export type Delivery = "delivered" | "undelivered";
 
-/** Matches each delivery report to the latest message sent before it. */
-export function deliveryByIndex(
+/** The latest message sent to the report's number before it. */
+function reportedMessage(
+  report: SmsMessage,
+  sent: SmsMessage[],
+): SmsMessage | undefined {
+  let match: SmsMessage | undefined;
+  for (const m of sent) {
+    // Sent and received stamps come from different clocks; allow a minute.
+    if (m.time <= report.time + 60_000 && phonesMatch(m.Phone, report.Phone)) {
+      match = m;
+    }
+  }
+  return match;
+}
+
+/** The delivery reports among `all` that belong to `chosen`. */
+export function reportsOf(
+  chosen: SmsMessage[],
+  all: SmsMessage[],
+): SmsMessage[] {
+  const keys = new Set(chosen.map(messageKey));
+  const sent = all
+    .filter((m) => m.Smstat === Smstat.SEND)
+    .sort((a, b) => a.time - b.time);
+  return all.filter((report) => {
+    if (!isDeliveryReport(report)) return false;
+    const message = reportedMessage(report, sent);
+    return message
+      ? keys.has(messageKey(message))
+      : chosen.some((m) => phonesMatch(m.Phone, report.Phone));
+  });
+}
+
+/** `messages` must be oldest first. */
+export function deliveryByMessage(
   messages: SmsMessage[],
   reports: SmsMessage[],
-): Map<number, Delivery> {
+): Map<string, Delivery> {
   const sent = messages.filter((m) => m.Smstat === Smstat.SEND);
-  const result = new Map<number, Delivery>();
+  const result = new Map<string, Delivery>();
   for (const report of reports) {
-    let match: SmsMessage | undefined;
-    for (const m of sent) {
-      // Sent and received stamps come from different clocks; allow a minute.
-      if (
-        m.time <= report.time + 60_000 &&
-        phonesMatch(m.Phone, report.Phone)
-      ) {
-        match = m;
-      }
-    }
+    const match = reportedMessage(report, sent);
     if (match) {
       result.set(
-        match.Index,
+        messageKey(match),
         report.SmsType === SmsType.DELIVERY_SUCCESS
           ? "delivered"
           : "undelivered",

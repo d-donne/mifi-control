@@ -27,6 +27,7 @@ function ComposeForm({ onClose }: { onClose: () => void }) {
   const insets = useSafeAreaInsets();
   const all = useAllSms();
   const [phone, setPhone] = useState("");
+  const [text, setText] = useState("");
   const { mutate: send, isPending, error } = useSendSms();
 
   const recipient = phone.replace(/[\s-]/g, "");
@@ -106,11 +107,13 @@ function ComposeForm({ onClose }: { onClose: () => void }) {
       )}
 
       <Composer
+        text={text}
+        onChangeText={setText}
         disabled={!valid || isPending}
         error={error?.message}
-        onSend={(text, restore) =>
+        onSend={(sent, restore) =>
           send(
-            { phone: recipient, text },
+            { phone: recipient, text: sent },
             {
               onSuccess: () => openConversation(recipient),
               onError: restore,

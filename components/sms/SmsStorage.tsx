@@ -377,7 +377,7 @@ export function SmsStorageCard({
           <Text className="text-xs leading-relaxed text-muted-foreground">
             {level.tone === "full"
               ? "The MiFi turns new texts away while it's full."
-              : "New texts stop arriving when it's full. Delete old conversations to make room."}
+              : "New texts stop arriving when it's full. Remove old messages from the MiFi to make room."}
           </Text>
         )}
 

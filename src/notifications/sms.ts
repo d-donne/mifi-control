@@ -1,3 +1,5 @@
+import { groupThreads, messageKey } from "@/components/sms/threads";
+import type { SmsMessage } from "@/src/api/types/sms";
 import * as Notifications from "expo-notifications";
 
 export const SMS_CHANNEL_ID = "sms";
@@ -37,7 +39,7 @@ export function ensureSmsPermissions(): Promise<boolean> {
   return permissionsInFlight;
 }
 
-export function notifyThread(
+function notifyThread(
   phone: string,
   count: number,
   preview: string,
@@ -54,4 +56,19 @@ export function notifyThread(
     },
     trigger: { channelId: SMS_CHANNEL_ID },
   });
+}
+
+const announced = new Set<string>();
+
+/** One notification per sender; a message is never announced twice. */
+export async function notifyArrivals(messages: SmsMessage[]): Promise<void> {
+  const fresh = messages.filter((m) => !announced.has(messageKey(m)));
+  for (const m of fresh) announced.add(messageKey(m));
+  for (const thread of groupThreads(fresh).reverse()) {
+    await notifyThread(
+      thread.phone,
+      thread.count,
+      thread.lastMessage.Content,
+    ).catch(() => undefined);
+  }
 }

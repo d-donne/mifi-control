@@ -15,6 +15,7 @@ const KEYS = {
   username: "mifi.username",
   password: "mifi.password",
   deviceName: "mifi.deviceName",
+  rejection: "mifi.loginRejection",
 } as const;
 
 /** Longest the splash screen waits on the startup reconnect. */
@@ -29,9 +30,10 @@ export interface StoredCredentials {
 export interface SessionError {
   /**
    * credentials: wrong username/password (shown on the form).
-   * blocked: lockout or forced password change — retrying won't help.
+   * locked: too many attempts; the same credentials may work once it ends.
+   * blocked: forced password change — retrying won't help.
    */
-  kind: "credentials" | "blocked" | "network" | "other";
+  kind: "credentials" | "locked" | "blocked" | "network" | "other";
   message: string;
 }
 
@@ -79,6 +81,7 @@ async function writeCredentials(creds: StoredCredentials): Promise<void> {
 
 async function deleteCredentials(): Promise<void> {
   await Promise.all([
+    SecureStore.deleteItemAsync(KEYS.rejection),
     SecureStore.deleteItemAsync(KEYS.baseUrl),
     SecureStore.deleteItemAsync(KEYS.username),
     SecureStore.deleteItemAsync(KEYS.password),
@@ -106,7 +109,7 @@ function toSessionError(e: unknown, baseUrl: string): SessionError {
   const code = e instanceof HiLinkError ? String(e.code) : "";
   if (LOGIN_LOCKOUT_CODES.has(code)) {
     return {
-      kind: "blocked",
+      kind: "locked",
       message:
         "Too many failed sign-in attempts. The MiFi is blocking sign-in — wait a few minutes before trying again.",
     };
@@ -139,6 +142,21 @@ function toSessionError(e: unknown, baseUrl: string): SessionError {
     kind: "other",
     message: e instanceof Error ? e.message : String(e),
   };
+}
+
+/**
+ * Kept across restarts: background checks start new processes, and each would
+ * repeat a rejected login until the MiFi locks sign-in.
+ */
+async function rememberRejection(
+  e: unknown,
+  creds: StoredCredentials,
+): Promise<void> {
+  if (!isLoginRejection(e)) return;
+  if (!sameCredentials(useSession.getState().credentials, creds)) return;
+  await SecureStore.setItemAsync(KEYS.rejection, String(e.code)).catch(
+    () => undefined,
+  );
 }
 
 async function rememberDeviceName(client: HiLinkClient): Promise<void> {
@@ -179,11 +197,13 @@ export const useSession = create<SessionState>()((set, get) => ({
         creds.password,
       );
     } catch (e) {
+      await rememberRejection(e, creds);
       if (id !== generation) return false;
       set({ status: "signedOut", error: toSessionError(e, creds.baseUrl) });
       return false;
     }
 
+    await SecureStore.deleteItemAsync(KEYS.rejection).catch(() => undefined);
     if (id !== generation) {
       client.close();
       return false;
@@ -193,6 +213,7 @@ export const useSession = create<SessionState>()((set, get) => ({
     }
     client.onLoginRejected((e) => {
       if (get().client !== client) return;
+      void rememberRejection(e, creds);
       client.close();
       set({
         status: "signedOut",
@@ -226,13 +247,29 @@ export const useSession = create<SessionState>()((set, get) => ({
   },
 }));
 
+/** A lockout ends by itself; any other rejection lasts until a new sign-in. */
+async function stillRejected(code: string, baseUrl: string): Promise<boolean> {
+  if (!LOGIN_LOCKOUT_CODES.has(code)) return true;
+  return (await HiLinkClient.loginGate(baseUrl)).lockedMinutes !== null;
+}
+
 async function hydrate(): Promise<void> {
-  const [creds, deviceName] = await Promise.all([
+  const [creds, deviceName, rejection] = await Promise.all([
     readCredentials().catch(() => null),
     SecureStore.getItemAsync(KEYS.deviceName).catch(() => null),
+    SecureStore.getItemAsync(KEYS.rejection).catch(() => null),
   ]);
   if (!creds) {
     useSession.setState({ status: "signedOut", deviceName });
+    return;
+  }
+  if (rejection && (await stillRejected(rejection, creds.baseUrl))) {
+    useSession.setState({
+      status: "signedOut",
+      credentials: creds,
+      deviceName,
+      error: toSessionError(new HiLinkError("", rejection), creds.baseUrl),
+    });
     return;
   }
   useSession.setState({ credentials: creds, deviceName, restoring: true });

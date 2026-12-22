@@ -57,7 +57,10 @@
             "enableShrinkResourcesInReleaseBuilds": true
           }
         }
-      ]
+      ],
+      ["expo-sqlite", { "useSQLCipher": true }],
+      "expo-background-task",
+      "react-native-quick-crypto"
     ],
     "experiments": {
       "typedRoutes": true,

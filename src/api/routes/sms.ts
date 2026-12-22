@@ -69,11 +69,22 @@ export function smsTime(date: string, offsetMin: number | null): number {
     : Date.UTC(year, month - 1, day, hours, minutes - offsetMin, seconds);
 }
 
+/** Epoch ms of a message, before any offset learned for its sender. */
+export function messageTime(
+  message: Pick<SmsMessage, "Date" | "Phone" | "Smstat" | "SmsType">,
+): number {
+  const received =
+    message.Smstat === SmstatValues.NEW || message.Smstat === SmstatValues.READ;
+  return smsTime(
+    message.Date,
+    received ? defaultOffsetMin(message.Phone, message.SmsType) : null,
+  );
+}
+
 export function normalizeSmsMessage(raw: RawSmsMessage): SmsMessage {
   const { Index, Smstat, SaveType, Priority, SmsType, ...rest } = raw;
   const smstat = num(Smstat);
   const date = raw.Date ?? "";
-  const received = smstat === SmstatValues.NEW || smstat === SmstatValues.READ;
   const phone = decodeHtmlEntities(raw.Phone ?? "");
   const smsType = num(SmsType);
   return {
@@ -83,7 +94,12 @@ export function normalizeSmsMessage(raw: RawSmsMessage): SmsMessage {
     Phone: phone,
     Content: decodeHtmlEntities(raw.Content ?? ""),
     Date: date,
-    time: smsTime(date, received ? defaultOffsetMin(phone, smsType) : null),
+    time: messageTime({
+      Date: date,
+      Phone: phone,
+      Smstat: smstat,
+      SmsType: smsType,
+    }),
     Sca: raw.Sca ?? "",
     SaveType: num(SaveType),
     Priority: num(Priority),

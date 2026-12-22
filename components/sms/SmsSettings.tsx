@@ -14,6 +14,7 @@ import {
 import { useRouter } from "expo-router";
 import type { ReactNode } from "react";
 import { ScrollView } from "react-native";
+import BackupCard from "./BackupCard";
 import { smsStorageLevel, SmsStorageCard } from "./SmsStorage";
 
 function SettingRow({
@@ -64,6 +65,8 @@ export default function SmsSettings() {
         ) : (
           <Box className="h-40 rounded-3xl bg-card" />
         )}
+
+        <BackupCard />
 
         {config && (
           <VStack className="overflow-hidden rounded-3xl bg-card">

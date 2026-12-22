@@ -1,4 +1,3 @@
-import ConfirmDialog from "@/components/common/ConfirmDialog";
 import Placeholder from "@/components/common/Placeholder";
 import { useTabBarClearance } from "@/components/TabBar";
 import { Box } from "@/components/ui/box";
@@ -13,14 +12,19 @@ import { formatListTime } from "@/src/api/utils";
 import type { SmsMessage } from "@/src/api/types/sms";
 import { useAllSms, useDeviceNotifications } from "@/src/hooks/useAllSms";
 import { useAppColors } from "@/src/hooks/useAppColors";
-import { useDeleteSms } from "@/src/hooks/useSmsActions";
 import { FlashList } from "@shopify/flash-list";
 import { useRouter } from "expo-router";
 import { MessageSquare, Search, SquarePen, X } from "@/components/icons";
 import { memo, useCallback, useMemo, useState } from "react";
 import { RefreshControl } from "react-native";
+import ActionSheet from "./ActionSheet";
 import ComposeSheet from "./ComposeSheet";
 import HighlightedText from "./HighlightedText";
+import {
+  RemovalDialog,
+  RemovalItems,
+  type RemovalRequest,
+} from "./RemovalActions";
 import SenderAvatar from "./SenderAvatar";
 import { smsStorageLevel, SmsSettingsButton } from "./SmsStorage";
 import {
@@ -110,7 +114,7 @@ const ThreadRow = memo(function ThreadRow({
         })
       }
       onLongPress={() => onLongPress(item)}
-      accessibilityHint="Long press to delete the conversation"
+      accessibilityHint="Long press to delete it or remove it from the MiFi"
       accessibilityRole="button"
       accessibilityLabel={`${item.phone}${unread ? `, ${item.unreadCount} unread` : ""}. ${preview}`}
       className="flex-row items-center gap-3 rounded-2xl px-3 py-3 data-[active=true]:bg-card"
@@ -266,17 +270,9 @@ export default function SmsList() {
     [threads],
   );
 
-  const [deleting, setDeleting] = useState<SmsThread | null>(null);
+  const [actionsFor, setActionsFor] = useState<SmsThread | null>(null);
+  const [removing, setRemoving] = useState<RemovalRequest | null>(null);
   const [composing, setComposing] = useState(false);
-  const { mutate: deleteMessages } = useDeleteSms();
-  const confirmDelete = () => {
-    if (!deleting) return;
-    const thread = [
-      ...threadMessages(all.data?.messages ?? [], deleting.phone),
-      ...threadMessages(all.data?.reports ?? [], deleting.phone),
-    ];
-    deleteMessages(thread.map((m) => m.Index));
-  };
 
   const renderItem = useCallback(
     ({ item }: { item: ListItem }) => {
@@ -290,7 +286,7 @@ export default function SmsList() {
       if (item.type === "message") {
         return <MessageRow message={item.message} query={query} />;
       }
-      return <ThreadRow item={item.thread} onLongPress={setDeleting} />;
+      return <ThreadRow item={item.thread} onLongPress={setActionsFor} />;
     },
     [query],
   );
@@ -402,18 +398,29 @@ export default function SmsList() {
         <SquarePen size={22} color={colors.primaryForeground} />
       </Pressable>
       <ComposeSheet visible={composing} onClose={() => setComposing(false)} />
-      <ConfirmDialog
-        isOpen={deleting !== null}
-        onClose={() => setDeleting(null)}
-        title="Delete conversation?"
-        message={
-          deleting
-            ? `${deleting.count === 1 ? "1 message" : `${deleting.count} messages`} with ${deleting.phone} will be removed from the MiFi.`
-            : ""
-        }
-        confirmLabel="Delete"
-        onConfirm={confirmDelete}
-      />
+      <ActionSheet
+        isOpen={actionsFor !== null}
+        onClose={() => setActionsFor(null)}
+      >
+        {actionsFor && (
+          <VStack>
+            <Text className="px-2 pb-2 text-base font-semibold text-foreground">
+              {actionsFor.phone}
+            </Text>
+            <RemovalItems
+              messages={threadMessages(
+                all.data?.messages ?? [],
+                actionsFor.phone,
+              ).filter((m) => m.Index > 0)}
+              onChoose={(request) => {
+                setActionsFor(null);
+                setRemoving(request);
+              }}
+            />
+          </VStack>
+        )}
+      </ActionSheet>
+      <RemovalDialog request={removing} onClose={() => setRemoving(null)} />
     </VStack>
   );
 }
