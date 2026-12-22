@@ -1,11 +1,10 @@
 import { xhrRequest } from "@/src/api/utils/xhr";
 import type {
+  ChangesResponse,
   CloudRecord,
-  DeletionsResponse,
   IdsRequest,
   Keyring,
   LookupResponse,
-  PageResponse,
   PutRequest,
   PutResponse,
   ReplaceKeyringRequest,
@@ -116,34 +115,13 @@ export async function putRecords(
   return { stored, conflicts, deleted };
 }
 
-export async function* allRecords(
+export function fetchChanges(
   server: CloudServer,
-): AsyncGenerator<CloudRecord[]> {
-  let after: string | null = "";
-  while (after !== null) {
-    const page: PageResponse = await call<PageResponse>(
-      server,
-      "GET",
-      `/records?after=${after}`,
-    );
-    if (page.records.length > 0) yield page.records;
-    after = page.next;
-  }
-}
-
-export async function* allDeletions(
-  server: CloudServer,
-): AsyncGenerator<string[]> {
-  let after: string | null = "";
-  while (after !== null) {
-    const page: DeletionsResponse = await call<DeletionsResponse>(
-      server,
-      "GET",
-      `/deletions?after=${after}`,
-    );
-    yield page.ids;
-    after = page.next;
-  }
+  since: number,
+  tag: string | null,
+): Promise<ChangesResponse> {
+  const from = tag === null ? `since=${since}` : `since=${since}&tag=${tag}`;
+  return call<ChangesResponse>(server, "GET", `/changes?${from}`);
 }
 
 export async function lookupRecords(

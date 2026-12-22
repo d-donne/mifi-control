@@ -11,9 +11,10 @@ export interface SaltResponse {
   salt: string;
 }
 
-/** The data key, locked with the password, and the id of that data key. */
+/** The data key and the id key, locked with the password. */
 export interface Keyring {
   wrappedKey: string;
+  /** Names the data key. */
   keyId: string;
 }
 
@@ -45,21 +46,25 @@ export interface PutResponse {
 }
 
 export interface IdsRequest {
-  /** The data key the ids were made with. */
+  /** The data key this phone uses. */
   keyId: string;
   ids: string[];
 }
 
-export interface DeletionsResponse {
-  ids: string[];
-  /** Pass as `after` for the next page; null on the last one. */
-  next: string | null;
-}
-
-export interface PageResponse {
+export interface ChangesResponse {
+  /** The data key in use, which `records` are encrypted with. */
+  keyId: string;
   records: CloudRecord[];
-  /** Pass as `after` for the next page; null on the last one. */
-  next: string | null;
+  /** Ids of deleted messages. */
+  deletions: string[];
+  /**
+   * Pass as `since` next time. Lower than the `since` sent: the server was
+   * restored from an older copy, so everything has to be compared again.
+   */
+  next: number;
+  /** Pass along with `next`. Null while there is more. */
+  tag: string | null;
+  more: boolean;
 }
 
 export interface LookupResponse {

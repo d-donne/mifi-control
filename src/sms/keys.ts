@@ -19,6 +19,7 @@ import { argon2 } from "react-native-quick-crypto";
 // Crockford's alphabet: no I, L, O or U to misread.
 const ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 const ROOT_BYTES = 32;
+const DATA_KEY_BYTES = 32;
 const CHECKSUM_BYTES = 3;
 const CODE_LENGTH = ((ROOT_BYTES + CHECKSUM_BYTES) * 8) / 5;
 
@@ -34,7 +35,14 @@ export interface PasswordKeys {
   wrapping: AESEncryptionKey;
 }
 
-/** What encrypts the messages; a new password leaves it unchanged. */
+/** What the keyring holds. A new password leaves both unchanged. */
+export interface BackupSecrets {
+  dataKey: string;
+  /** Outlives the data key, so deleted messages are still recognised. */
+  idKey: string;
+}
+
+/** What encrypts and names the messages. */
 export interface DataKeys {
   keyId: string;
   record: AESEncryptionKey;
@@ -129,13 +137,21 @@ export async function passwordKeys(root: string): Promise<PasswordKeys> {
   };
 }
 
-export async function dataKeys(dataKey: string): Promise<DataKeys> {
+export async function dataKeys({
+  dataKey,
+  idKey,
+}: BackupSecrets): Promise<DataKeys> {
   const derive = deriver(dataKey);
   return {
     keyId: bytesToHex(derive("key-id", 16)),
     record: await AESEncryptionKey.import(derive("record")),
-    id: derive("id"),
+    id: hexToBytes(idKey),
   };
+}
+
+/** Backups made before the id key was stored took it from their data key. */
+export function firstIdKey(dataKey: string): string {
+  return bytesToHex(deriver(dataKey)("id"));
 }
 
 export async function generateDataKey(): Promise<string> {
@@ -147,27 +163,36 @@ export function hashToken(token: string): string {
   return bytesToHex(sha256(utf8ToBytes(token)));
 }
 
-export async function lockDataKey(
+export async function lockSecrets(
   { wrapping }: PasswordKeys,
-  dataKey: string,
+  secrets: BackupSecrets,
 ): Promise<Keyring> {
-  const { keyId } = await dataKeys(dataKey);
-  const sealed = await aesEncryptAsync(hexToBytes(dataKey), wrapping, {
-    additionalData: utf8ToBytes(keyId),
-  });
+  const { keyId } = await dataKeys(secrets);
+  const sealed = await aesEncryptAsync(
+    hexToBytes(secrets.dataKey + secrets.idKey),
+    wrapping,
+    { additionalData: utf8ToBytes(keyId) },
+  );
   return { keyId, wrappedKey: await sealed.combined("base64") };
 }
 
-export async function unlockDataKey(
+export async function unlockSecrets(
   { wrapping }: PasswordKeys,
   { keyId, wrappedKey }: Keyring,
-): Promise<string> {
-  const dataKey = await aesDecryptAsync(
+): Promise<BackupSecrets> {
+  const secrets = await aesDecryptAsync(
     AESSealedData.fromCombined(wrappedKey),
     wrapping,
     { additionalData: utf8ToBytes(keyId) },
   );
-  return bytesToHex(dataKey);
+  const dataKey = bytesToHex(secrets.slice(0, DATA_KEY_BYTES));
+  return {
+    dataKey,
+    idKey:
+      secrets.length > DATA_KEY_BYTES
+        ? bytesToHex(secrets.slice(DATA_KEY_BYTES))
+        : firstIdKey(dataKey),
+  };
 }
 
 /** Same message, same id on every phone; meaningless without the key. */

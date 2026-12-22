@@ -1,9 +1,8 @@
 import type {
+  ChangesResponse,
   CloudRecord,
-  DeletionsResponse,
   Keyring,
   LookupResponse,
-  PageResponse,
   PutRecord,
   PutResponse,
   ReplaceKeyringRequest,
@@ -173,6 +172,16 @@ async function readSalt(db: D1Database): Promise<SaltResponse> {
   return { salt };
 }
 
+/**
+ * Runs first in a write batch. Each item then takes its own number:
+ * the counter minus its position in the batch.
+ */
+function countChanges(db: D1Database, items: number): D1PreparedStatement {
+  return db.prepare("UPDATE change_counter SET value = value + ?").bind(items);
+}
+
+const NEXT_SEQ = "(SELECT value FROM change_counter) - key";
+
 async function putRecords(
   db: D1Database,
   keyId: unknown,
@@ -183,17 +192,20 @@ async function putRecords(
   }
   await refuseRetiredKey(db, keyId);
   const batch = JSON.stringify(records);
-  const [, held, gone] = await db.batch<CloudRecord>([
+  const [, , held, gone] = await db.batch<CloudRecord>([
+    countChanges(db, records.length),
     db
       .prepare(
-        `INSERT INTO records (id, key_id, rev, blob, updated_at)
-         SELECT value ->> 'id', ?3, value ->> 'rev', value ->> 'blob', ?2
+        `INSERT INTO records (id, key_id, rev, blob, updated_at, seq)
+         SELECT value ->> 'id', ?3, value ->> 'rev', value ->> 'blob', ?2,
+           ${NEXT_SEQ}
          FROM json_each(?1)
          WHERE value ->> 'id' NOT IN (SELECT id FROM deletions)
-         ON CONFLICT (id) DO UPDATE SET
+         ON CONFLICT (id, key_id) DO UPDATE SET
            rev = excluded.rev,
            blob = excluded.blob,
-           updated_at = excluded.updated_at
+           updated_at = excluded.updated_at,
+           seq = excluded.seq
          WHERE excluded.rev > records.rev AND records.rev = (
            SELECT value ->> 'base' FROM json_each(?1)
            WHERE value ->> 'id' = excluded.id
@@ -203,9 +215,9 @@ async function putRecords(
     db
       .prepare(
         `SELECT id, rev, blob FROM records
-         WHERE id IN (SELECT value ->> 'id' FROM json_each(?))`,
+         WHERE id IN (SELECT value ->> 'id' FROM json_each(?)) AND key_id = ?`,
       )
-      .bind(batch),
+      .bind(batch, keyId),
     db
       .prepare(
         `SELECT id FROM deletions
@@ -222,45 +234,33 @@ async function putRecords(
   };
 }
 
-async function pageRecords(
-  db: D1Database,
-  keyId: string,
-  after: string,
-): Promise<PageResponse> {
-  const { results } = await db
-    .prepare(
-      `SELECT id, rev, blob FROM records
-       WHERE key_id = ? AND id > ? ORDER BY id LIMIT ?`,
-    )
-    .bind(keyId, after, PAGE_SIZE)
-    .all<CloudRecord>();
-  return {
-    records: results,
-    next: results.length === PAGE_SIZE ? (results.at(-1)?.id ?? null) : null,
-  };
-}
-
 async function lookupRecords(
   db: D1Database,
+  keyId: string,
   ids: string[],
 ): Promise<LookupResponse> {
   const { results } = await db
     .prepare(
       `SELECT id, rev, blob FROM records
-       WHERE id IN (SELECT value FROM json_each(?))`,
+       WHERE id IN (SELECT value FROM json_each(?)) AND key_id = ?`,
     )
-    .bind(JSON.stringify(ids))
+    .bind(JSON.stringify(ids), keyId)
     .all<CloudRecord>();
   return { records: results };
 }
 
-/** Remembers the ids, so a phone that still has the messages can't restore them. */
+/**
+ * Remembers the ids, so a phone that still has the messages can't restore them.
+ * Also removes copies already uploaded under a key that is about to take over.
+ */
 async function deleteRecords(db: D1Database, ids: string[]): Promise<void> {
   const batch = JSON.stringify(ids);
   await db.batch([
+    countChanges(db, ids.length),
     db
       .prepare(
-        `INSERT INTO deletions (id) SELECT value FROM json_each(?) WHERE true
+        `INSERT INTO deletions (id, seq)
+         SELECT value, ${NEXT_SEQ} FROM json_each(?) WHERE true
          ON CONFLICT DO NOTHING`,
       )
       .bind(batch),
@@ -272,22 +272,79 @@ async function deleteRecords(db: D1Database, ids: string[]): Promise<void> {
   ]);
 }
 
-async function pageDeletions(
+interface Cursor {
+  since: number;
+  /** Null partway through a listing, where no tag was given. */
+  tag: string | null;
+}
+
+/** Lists everything numbered above `since`, reading only the counter if nothing is. */
+async function readChanges(
   db: D1Database,
-  after: string,
-): Promise<DeletionsResponse> {
-  const { results } = await db
-    .prepare("SELECT id FROM deletions WHERE id > ? ORDER BY id LIMIT ?")
-    .bind(after, DELETIONS_PAGE_SIZE)
-    .all<{ id: string }>();
-  const ids = results.map(({ id }) => id);
+  keyId: string,
+  { since, tag }: Cursor,
+): Promise<ChangesResponse> {
+  const counter = await db
+    .prepare(
+      `SELECT value AS latest,
+         (SELECT tag FROM change_tags WHERE value = change_counter.value) AS latestTag,
+         (SELECT tag FROM change_tags WHERE value = ?) AS sinceTag
+       FROM change_counter`,
+    )
+    .bind(since)
+    .first<{ latest: number; latestTag: string; sinceTag: string | null }>();
+  if (!counter) throw new Error("The changes migration hasn't run");
+  const { latest, latestTag, sinceTag } = counter;
+  const none = { keyId, records: [], deletions: [] };
+  if (since > latest || (tag !== null && tag !== sinceTag)) {
+    return { ...none, next: 0, tag: null, more: true };
+  }
+  if (since === latest) {
+    return { ...none, next: latest, tag: latestTag, more: false };
+  }
+  const [records, deletions] = await Promise.all([
+    db
+      .prepare(
+        `SELECT id, rev, blob, seq FROM records
+         WHERE key_id = ? AND seq > ? ORDER BY seq LIMIT ?`,
+      )
+      .bind(keyId, since, PAGE_SIZE)
+      .all<CloudRecord & { seq: number }>(),
+    db
+      .prepare(
+        "SELECT id, seq FROM deletions WHERE seq > ? ORDER BY seq LIMIT ?",
+      )
+      .bind(since, DELETIONS_PAGE_SIZE)
+      .all<{ id: string; seq: number }>(),
+  ]);
+  // A full page may have been cut short, so the next one starts at its end.
+  const next = Math.min(
+    latest,
+    (records.results.length === PAGE_SIZE && records.results.at(-1)?.seq) ||
+      latest,
+    (deletions.results.length === DELETIONS_PAGE_SIZE &&
+      deletions.results.at(-1)?.seq) ||
+      latest,
+  );
   return {
-    ids,
-    next: ids.length === DELETIONS_PAGE_SIZE ? (ids.at(-1) ?? null) : null,
+    keyId,
+    records: records.results.map(({ id, rev, blob }) => ({ id, rev, blob })),
+    deletions: deletions.results.map(({ id }) => id),
+    next,
+    tag: next < latest ? null : latestTag,
+    more: next < latest,
   };
 }
 
-/** Ids made with any other key match nothing, which would pass for success. */
+function readCursor(url: URL): Cursor {
+  const since = Number(url.searchParams.get("since") ?? 0);
+  if (!Number.isSafeInteger(since) || since < 0) {
+    throw new HttpError(400, "Expected a change number");
+  }
+  return { since, tag: url.searchParams.get("tag") };
+}
+
+/** A phone still on a replaced data key has to reconnect first. */
 async function readIds(request: Request, keyring: Keyring): Promise<string[]> {
   const { keyId, ids } = await readBody(request);
   if (keyId !== keyring.keyId) {
@@ -320,21 +377,13 @@ async function handle(request: Request, db: D1Database): Promise<Response> {
         await putRecords(db, keyId, batchOf(records, isRecord)),
       );
     }
-    case "GET /v1/records":
+    case "GET /v1/changes":
       return Response.json(
-        await pageRecords(
-          db,
-          keyring.keyId,
-          url.searchParams.get("after") ?? "",
-        ),
-      );
-    case "GET /v1/deletions":
-      return Response.json(
-        await pageDeletions(db, url.searchParams.get("after") ?? ""),
+        await readChanges(db, keyring.keyId, readCursor(url)),
       );
     case "POST /v1/records/lookup":
       return Response.json(
-        await lookupRecords(db, await readIds(request, keyring)),
+        await lookupRecords(db, keyring.keyId, await readIds(request, keyring)),
       );
     case "POST /v1/records/delete":
       await deleteRecords(db, await readIds(request, keyring));

@@ -4,25 +4,28 @@ import {
   acknowledge,
   dropErased,
   dropNeverUploaded,
+  dropRows,
   eraseArchive,
+  eraseMessages,
   erasedRows,
-  eraseRows,
   pendingRows,
+  readCloudState,
   readRows,
   readStats,
   resetCloudState,
   restoreRows,
+  saveCloudState,
+  toMessage,
   type Acknowledgement,
-  type ArchiveKey,
   type ArchiveRow,
+  type CloudState,
   type RestoredRow,
 } from "./archive";
 import {
-  allDeletions,
-  allRecords,
   claimServer,
   CLOUD_BATCH,
   deleteRecords,
+  fetchChanges,
   fetchKeyring,
   fetchSalt,
   lookupRecords,
@@ -35,15 +38,17 @@ import { openRecord, sealRow } from "./records";
 import {
   backupRoot,
   dataKeys,
+  firstIdKey,
   generateDataKey,
   hashToken,
-  lockDataKey,
+  lockSecrets,
   passwordKeys,
   recordId,
-  unlockDataKey,
+  unlockSecrets,
+  type BackupSecrets,
   type DataKeys,
 } from "./keys";
-import type { Keyring } from "@/worker/src/protocol";
+import type { CloudRecord, Keyring } from "@/worker/src/protocol";
 import { createQueue } from "./lock";
 
 const KEYS = {
@@ -59,10 +64,9 @@ export interface BackupLogin {
 /** Only "new" may take over a server that has no backup yet. */
 export type ConnectMode = "new" | "existing";
 
-interface BackupConfig extends BackupLogin {
+interface BackupConfig extends BackupLogin, BackupSecrets {
   /** Kept so the slow password step runs only once. */
   root: string;
-  dataKey: string;
 }
 
 export interface BackupPrefs {
@@ -106,6 +110,10 @@ async function hydrate(): Promise<void> {
             password: config.password,
             root: config.root,
             dataKey: config.dataKey,
+            idKey:
+              typeof config.idKey === "string"
+                ? config.idKey
+                : firstIdKey(config.dataKey),
           }
         : null,
     prefs: {
@@ -141,7 +149,7 @@ async function openSession(config: BackupConfig): Promise<Session> {
   const { token } = await passwordKeys(config.root);
   return {
     server: { url: config.url, token },
-    keys: await dataKeys(config.dataKey),
+    keys: await dataKeys(config),
   };
 }
 
@@ -165,61 +173,96 @@ function session(): Promise<Session> | null {
 }
 
 interface Restored {
-  held: ArchiveKey[];
+  changed: number;
   unreadable: number;
 }
 
-async function restore({ server, keys }: Session): Promise<Restored> {
-  const held: ArchiveKey[] = [];
-  let unreadable = 0;
-  for await (const records of allRecords(server)) {
-    const opened = await Promise.allSettled(
-      records.map((record) => openRecord(keys, record)),
-    );
-    const rows = opened
-      .filter(
-        (result): result is PromiseFulfilledResult<RestoredRow> =>
-          result.status === "fulfilled",
-      )
-      .map((result) => result.value);
-    unreadable += records.length - rows.length;
-    if (rows.length > 0) await restoreRows(rows);
-    for (const { box, idx, date, phone } of rows) {
-      held.push({ box, idx, date, phone });
-    }
-  }
-  return { held, unreadable };
-}
-
-/**
- * Another phone's deletions, wherever this one still has the message. They stay
- * queued as our own, so they also reach the cloud under the current key.
- */
-async function applyDeletions(
-  server: CloudServer,
-  madeWith: DataKeys[],
-): Promise<void> {
-  const deleted = new Set<string>();
-  for await (const ids of allDeletions(server)) {
-    for (const id of ids) deleted.add(id);
-  }
-  if (deleted.size === 0) return;
-  const rows = await readRows();
-  await eraseRows(
-    rows.filter((row) =>
-      madeWith.some((keys) => deleted.has(recordId(keys, row))),
-    ),
+async function restore(
+  keys: DataKeys,
+  records: CloudRecord[],
+): Promise<Restored> {
+  const opened = await Promise.allSettled(
+    records.map((record) => openRecord(keys, record)),
   );
+  const rows = opened
+    .filter(
+      (result): result is PromiseFulfilledResult<RestoredRow> =>
+        result.status === "fulfilled",
+    )
+    .map((result) => result.value);
+  return {
+    changed: rows.length > 0 ? await restoreRows(rows) : 0,
+    unreadable: records.length - rows.length,
+  };
 }
 
-/** Throws if another phone changed the password or replaced the data key. */
-async function checkCurrentKey({ server, keys }: Session): Promise<void> {
-  const { keyId } = await fetchKeyring(server);
+async function rowsDeletedElsewhere(
+  deletions: Set<string>,
+  keys: DataKeys,
+): Promise<ArchiveRow[]> {
+  if (deletions.size === 0) return [];
+  return (await readRows()).filter((row) => deletions.has(recordId(keys, row)));
+}
+
+function requireCurrentKey(keys: DataKeys, keyId: string): void {
   if (keyId !== keys.keyId) {
     throw new WrongPasswordError(
       "The encryption key was replaced on another phone",
     );
   }
+}
+
+interface Pulled extends Restored {
+  state: CloudState;
+}
+
+/**
+ * Brings in what other phones changed since the last pull. The cursor moves
+ * only at the end, so an interrupted pull is repeated.
+ *
+ * Older versions renamed every message when they replaced the key. `former` is
+ * the key this phone last named them with, to recognise earlier deletions.
+ */
+async function pull(
+  { server, keys }: Session,
+  former?: DataKeys,
+): Promise<Pulled> {
+  const saved = await readCloudState();
+  const start =
+    saved?.keyId === keys.keyId ? saved : await resetCloudState(keys.keyId);
+  let state = start;
+  const deletions = new Set<string>();
+  let changed = 0;
+  let unreadable = 0;
+  for (let more = true; more;) {
+    const page = await fetchChanges(server, state.cursor, state.tag);
+    requireCurrentKey(keys, page.keyId);
+    if (page.next < state.cursor) {
+      state = await resetCloudState(keys.keyId);
+      continue;
+    }
+    const restored = await restore(keys, page.records);
+    changed += restored.changed;
+    unreadable += restored.unreadable;
+    for (const id of page.deletions) deletions.add(id);
+    state = { keyId: keys.keyId, cursor: page.next, tag: page.tag };
+    more = page.more;
+  }
+  const deleted = await rowsDeletedElsewhere(deletions, keys);
+  if (deleted.length > 0) await dropRows(deleted);
+  if (former) {
+    // Erased, not dropped: the server has to learn their new names.
+    const renamed = await rowsDeletedElsewhere(deletions, former);
+    if (renamed.length > 0) await eraseMessages(renamed.map(toMessage));
+    changed += renamed.length;
+  }
+  if (state.tag !== start.tag) await saveCloudState(state);
+  return { changed: changed + deleted.length, unreadable, state };
+}
+
+/** Throws if another phone changed the password or replaced the data key. */
+async function checkCurrentKey({ server, keys }: Session): Promise<void> {
+  requireCurrentKey(keys, (await fetchKeyring(server)).keyId);
 }
 
 async function existingKeyring(server: CloudServer): Promise<Keyring> {
@@ -233,6 +276,11 @@ async function existingKeyring(server: CloudServer): Promise<Keyring> {
   }
 }
 
+async function newSecrets(): Promise<BackupSecrets> {
+  const dataKey = await generateDataKey();
+  return { dataKey, idKey: firstIdKey(dataKey) };
+}
+
 async function connect(login: BackupLogin, mode: ConnectMode): Promise<number> {
   const root = await backupRoot(login.password, () => fetchSalt(login.url));
   const password = await passwordKeys(root);
@@ -242,19 +290,18 @@ async function connect(login: BackupLogin, mode: ConnectMode): Promise<number> {
       ? await existingKeyring(server)
       : await claimServer(
           server,
-          await lockDataKey(password, await generateDataKey()),
+          await lockSecrets(password, await newSecrets()),
         );
-  const dataKey = await unlockDataKey(password, keyring);
-  const config = { ...login, root, dataKey };
+  const secrets = await unlockSecrets(password, keyring);
+  const config = { ...login, root, ...secrets };
   const opened = await openSession(config);
-  const { held, unreadable } = await restore(opened);
-  // Deletions from before a key change are listed under the key we had then.
   const previous = useBackup.getState().config;
-  await applyDeletions(server, [
-    opened.keys,
-    ...(previous ? [await dataKeys(previous.dataKey)] : []),
-  ]);
-  await resetCloudState(held);
+  const { unreadable } = await pull(
+    opened,
+    previous && previous.idKey !== secrets.idKey
+      ? await dataKeys(previous)
+      : undefined,
+  );
   await saveConfig(config);
   return unreadable;
 }
@@ -353,7 +400,7 @@ async function uploadPending(opened: Session): Promise<void> {
     if (rows.length === 0) return;
     const { acks, newer, deleted } = await upload(opened, rows);
     await acknowledge(acks);
-    if (deleted.length > 0) await eraseRows(deleted);
+    if (deleted.length > 0) await dropRows(deleted);
     if (newer.length > 0) await restoreRows(newer);
   }
 }
@@ -364,12 +411,11 @@ async function uploadPending(opened: Session): Promise<void> {
  */
 async function uploadUnderNewKey(
   opened: Session,
-  dataKey: string,
-): Promise<Acknowledgement[]> {
+  keys: DataKeys,
+): Promise<{ acks: Acknowledgement[]; state: CloudState }> {
   // Another phone may have uploaded messages this one doesn't have.
-  await restore(opened);
-  await applyDeletions(opened.server, [opened.keys]);
-  const next = { server: opened.server, keys: await dataKeys(dataKey) };
+  await pull(opened);
+  const next = { server: opened.server, keys };
   const rows = await readRows();
   const acks: Acknowledgement[] = [];
   for (let start = 0; start < rows.length; start += CLOUD_BATCH) {
@@ -377,8 +423,8 @@ async function uploadUnderNewKey(
     acks.push(...(await upload(next, batch)).acks);
   }
   // Another phone may have deleted some of them during the upload.
-  await applyDeletions(opened.server, [opened.keys]);
-  return acks;
+  const { state } = await pull(opened);
+  return { acks, state };
 }
 
 /**
@@ -402,19 +448,24 @@ export function changePassword(
     }
     await checkCurrentKey(opened);
     const next = await passwordKeys(root);
-    const dataKey = replaceDataKey ? await generateDataKey() : config.dataKey;
-    const acks = replaceDataKey
-      ? await uploadUnderNewKey(opened, dataKey)
+    const secrets: BackupSecrets = {
+      dataKey: replaceDataKey ? await generateDataKey() : config.dataKey,
+      idKey: config.idKey,
+    };
+    const nextKeys = await dataKeys(secrets);
+    const uploaded = replaceDataKey
+      ? await uploadUnderNewKey(opened, nextKeys)
       : null;
 
     await replaceKeyring(opened.server, next.token, {
-      ...(await lockDataKey(next, dataKey)),
+      ...(await lockSecrets(next, secrets)),
       tokenHash: hashToken(next.token),
     });
-    await saveConfig({ url: config.url, password, root, dataKey });
-    if (acks) {
-      await resetCloudState([]);
-      await acknowledge(acks);
+    await saveConfig({ url: config.url, password, root, ...secrets });
+    if (uploaded) {
+      await resetCloudState(nextKeys.keyId);
+      await acknowledge(uploaded.acks);
+      await saveCloudState({ ...uploaded.state, keyId: nextKeys.keyId });
     }
   });
 }
@@ -431,30 +482,37 @@ async function eraseFromCloud({ server, keys }: Session): Promise<void> {
   }
 }
 
-let syncing: Promise<void> | null = null;
+let syncing: Promise<boolean> | null = null;
 
-async function sync(): Promise<void> {
+async function sync(): Promise<boolean> {
   await backupReady;
   const opening = session();
+  let changed = false;
   try {
     if (!opening) {
       await dropNeverUploaded();
-      return;
+      return changed;
     }
     const opened = await opening;
+    changed = (await pull(opened)).changed > 0;
     await uploadPending(opened);
     await eraseFromCloud(opened);
     useBackup.setState({ error: null, passwordChanged: false });
   } catch (e) {
-    useBackup.setState({
+    // Another failure doesn't make the password right again.
+    useBackup.setState(({ passwordChanged }) => ({
       error: messageOf(e),
-      passwordChanged: e instanceof WrongPasswordError,
-    });
+      passwordChanged: passwordChanged || e instanceof WrongPasswordError,
+    }));
   }
+  return changed;
 }
 
-/** Never rejects: the last failure is kept in the store as `error`. */
-export function syncBackup(): Promise<void> {
+/**
+ * Resolves to whether other phones' changes altered the archive. Never rejects:
+ * the last failure is kept in the store as `error`.
+ */
+export function syncBackup(): Promise<boolean> {
   syncing ??= exclusively(sync).finally(() => {
     syncing = null;
   });

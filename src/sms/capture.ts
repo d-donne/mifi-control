@@ -32,7 +32,7 @@ export interface AllSms {
 }
 
 export interface Capture extends AllSms {
-  /** Unread messages archived for the first time by this fetch. */
+  /** Unread messages this phone hadn't seen on the MiFi before this fetch. */
   arrived: SmsMessage[];
 }
 
@@ -59,10 +59,12 @@ async function archiveAndMerge(
   await ingest(boxes, fetchedAt, complete);
   const rows = await readRows();
   // On an empty archive every message is new to it, but none just arrived.
-  const started = rows.some((row) => row.firstSeenAt < fetchedAt);
+  const started = rows.some(
+    (row) => row.mifiSeenAt !== null && row.mifiSeenAt < fetchedAt,
+  );
   const arrived = started
     ? rows.filter(
-        (row) => row.firstSeenAt === fetchedAt && row.smstat === Smstat.NEW,
+        (row) => row.mifiSeenAt === fetchedAt && row.smstat === Smstat.NEW,
       )
     : [];
   const pending = boxes
