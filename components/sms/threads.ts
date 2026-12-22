@@ -67,22 +67,40 @@ export function groupThreads(messages: SmsMessage[]): SmsThread[] {
   );
 }
 
-/** Threads whose sender, or any of whose messages, contains `query`. */
 export function filterThreads(
   threads: SmsThread[],
-  messages: SmsMessage[],
   query: string,
 ): SmsThread[] {
   const q = query.trim().toLowerCase();
-  if (!q) return threads;
-  const matching = new Set(
-    messages
-      .filter((m) => m.Content.toLowerCase().includes(q))
-      .map((m) => normalizePhone(m.Phone)),
-  );
-  return threads.filter(
-    (t) => t.phone.toLowerCase().includes(q) || matching.has(t.normalizedPhone),
-  );
+  return threads.filter((t) => t.phone.toLowerCase().includes(q));
+}
+
+export function searchMessages(
+  messages: SmsMessage[],
+  query: string,
+): SmsMessage[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return [];
+  return messages.filter((m) => m.Content.toLowerCase().includes(q));
+}
+
+/** Splits `text` around `query`; the odd entries are the matches. */
+export function splitMatches(text: string, query: string): string[] {
+  const q = query.trim();
+  if (!q) return [text];
+  const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return text.split(new RegExp(`(${escaped})`, "gi"));
+}
+
+const SNIPPET_LEAD = 24;
+
+export function matchSnippet(content: string, query: string): string {
+  const text = content.trim().replace(/\s/g, " ");
+  const at = text.toLowerCase().indexOf(query.trim().toLowerCase());
+  if (at <= SNIPPET_LEAD) return text;
+  const from = at - SNIPPET_LEAD;
+  const space = text.indexOf(" ", from);
+  return `…${text.slice(space !== -1 && space < at ? space + 1 : from)}`;
 }
 
 /**
