@@ -74,6 +74,13 @@
       }
     },
     {
+      "files": ["worker/**"],
+      "rules": {
+        "typescript/no-unsafe-type-assertion": "allow",
+        "typescript/no-unnecessary-type-assertion": "allow"
+      }
+    },
+    {
       "files": ["components/icons.ts"],
       "rules": { "no-restricted-imports": "off" }
     }

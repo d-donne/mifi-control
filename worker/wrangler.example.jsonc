@@ -1,0 +1,17 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "mifi-sms-backup",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  // To use your own domain, set workers_dev to false and add:
+  // "routes": [{ "pattern": "sms-backup.example.com", "custom_domain": true }],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "mifi-sms-backup",
+      "database_id": "<database_id>",
+    },
+  ],
+}

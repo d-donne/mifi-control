@@ -1,0 +1,17 @@
+{
+  "name": "mifi-sms-backup",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "deploy": "wrangler deploy",
+    "dev": "wrangler dev",
+    "migrate": "wrangler d1 migrations apply DB --remote",
+    "test": "bun test",
+    "typecheck": "wrangler types && tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.5.0",
+    "typescript": "^7.1.2",
+    "wrangler": "^4.176.2"
+  }
+}
