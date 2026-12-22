@@ -10,6 +10,7 @@ import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import { VStack } from "@/components/ui/vstack";
 import { formatListTime } from "@/src/api/utils";
+import type { SmsMessage } from "@/src/api/types/sms";
 import { useAllSms, useDeviceNotifications } from "@/src/hooks/useAllSms";
 import { useAppColors } from "@/src/hooks/useAppColors";
 import { useDeleteSms } from "@/src/hooks/useSmsActions";
@@ -19,17 +20,69 @@ import { MessageSquare, Search, SquarePen, X } from "@/components/icons";
 import { memo, useCallback, useMemo, useState } from "react";
 import { RefreshControl } from "react-native";
 import ComposeSheet from "./ComposeSheet";
+import HighlightedText from "./HighlightedText";
 import SenderAvatar from "./SenderAvatar";
 import { smsStorageLevel, SmsSettingsButton } from "./SmsStorage";
 import {
   filterThreads,
   groupThreads,
   isOutgoing,
+  matchSnippet,
+  messageKey,
+  searchMessages,
   threadMessages,
   type SmsThread,
 } from "./threads";
 
 const FAB_SIZE = 56;
+
+type ListItem =
+  | { type: "header"; key: string; label: string }
+  | { type: "thread"; key: string; thread: SmsThread }
+  | { type: "message"; key: string; message: SmsMessage };
+
+function threadItems(threads: SmsThread[]): ListItem[] {
+  return threads.map((thread) => ({
+    type: "thread",
+    key: thread.normalizedPhone,
+    thread,
+  }));
+}
+
+function searchItems(
+  threads: SmsThread[],
+  messages: SmsMessage[],
+  query: string,
+): ListItem[] {
+  const senders = filterThreads(threads, query);
+  const matches = searchMessages(messages, query).reverse();
+  const items: ListItem[] = [];
+  if (senders.length > 0) {
+    items.push(
+      {
+        type: "header",
+        key: "header-threads",
+        label: `Conversations · ${senders.length}`,
+      },
+      ...threadItems(senders),
+    );
+  }
+  if (matches.length > 0) {
+    items.push(
+      {
+        type: "header",
+        key: "header-messages",
+        label: `Messages · ${matches.length}`,
+      },
+      ...matches.map((message): ListItem => ({
+        type: "message",
+        key: `message-${messageKey(message)}`,
+        message,
+      })),
+    );
+  }
+  return items;
+}
 
 function previewText(thread: SmsThread): string {
   const content =
@@ -109,6 +162,52 @@ const ThreadRow = memo(function ThreadRow({
   );
 });
 
+const MessageRow = memo(function MessageRow({
+  message,
+  query,
+}: {
+  message: SmsMessage;
+  query: string;
+}) {
+  const router = useRouter();
+  const time = formatListTime(message.time);
+
+  return (
+    <Pressable
+      onPress={() =>
+        router.push({
+          pathname: "/conversation/[phone]",
+          params: { phone: message.Phone, message: messageKey(message) },
+        })
+      }
+      accessibilityRole="button"
+      accessibilityHint="Opens the conversation at this message"
+      accessibilityLabel={`${message.Phone}, ${time}. ${message.Content.trim()}`}
+      className="flex-row items-center gap-3 rounded-2xl px-3 py-3 data-[active=true]:bg-card"
+    >
+      <SenderAvatar name={message.Phone} />
+      <VStack className="flex-1 gap-0.5">
+        <HStack className="items-baseline gap-2">
+          <Text
+            numberOfLines={1}
+            className="flex-1 text-base font-medium text-foreground"
+          >
+            {message.Phone}
+          </Text>
+          <Text className="text-xs text-muted-foreground">{time}</Text>
+        </HStack>
+        <Text numberOfLines={2} className="text-sm text-muted-foreground">
+          {isOutgoing(message) ? "You: " : ""}
+          <HighlightedText
+            text={matchSnippet(message.Content, query)}
+            query={query}
+          />
+        </Text>
+      </VStack>
+    </Pressable>
+  );
+});
+
 function RowSkeleton() {
   return (
     <HStack className="items-center gap-3 px-3 py-3">
@@ -143,6 +242,8 @@ export default function SmsList() {
   const router = useRouter();
   const clearance = useTabBarClearance();
   const [search, setSearch] = useState("");
+  const query = search.trim();
+  const searching = query.length > 0;
 
   const all = useAllSms();
   const partialError = all.data?.error;
@@ -154,8 +255,11 @@ export default function SmsList() {
     [all.data],
   );
   const visible = useMemo(
-    () => filterThreads(threads, all.data?.messages ?? [], search),
-    [threads, all.data, search],
+    () =>
+      query
+        ? searchItems(threads, all.data?.messages ?? [], query)
+        : threadItems(threads),
+    [threads, all.data, query],
   );
   const unreadTotal = useMemo(
     () => threads.reduce((sum, t) => sum + t.unreadCount, 0),
@@ -175,10 +279,20 @@ export default function SmsList() {
   };
 
   const renderItem = useCallback(
-    ({ item }: { item: SmsThread }) => (
-      <ThreadRow item={item} onLongPress={setDeleting} />
-    ),
-    [],
+    ({ item }: { item: ListItem }) => {
+      if (item.type === "header") {
+        return (
+          <Text className="px-3 pt-4 pb-1 text-xs font-semibold text-muted-foreground">
+            {item.label}
+          </Text>
+        );
+      }
+      if (item.type === "message") {
+        return <MessageRow message={item.message} query={query} />;
+      }
+      return <ThreadRow item={item.thread} onLongPress={setDeleting} />;
+    },
+    [query],
   );
 
   const summary = all.data
@@ -242,16 +356,19 @@ export default function SmsList() {
         </VStack>
       ) : (
         <FlashList
+          key={searching ? "results" : "threads"}
           data={visible}
           renderItem={renderItem}
-          keyExtractor={(item) => item.normalizedPhone}
+          keyExtractor={(item) => item.key}
+          getItemType={(item) => item.type}
+          maintainVisibleContentPosition={{ disabled: searching }}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
           contentContainerStyle={{
             paddingHorizontal: 8,
             paddingBottom: clearance + FAB_SIZE + 16,
           }}
-          ListEmptyComponent={<EmptyState search={search.trim()} />}
+          ListEmptyComponent={<EmptyState search={query} />}
           refreshControl={
             <RefreshControl
               refreshing={all.isRefetching}
@@ -259,7 +376,7 @@ export default function SmsList() {
             />
           }
           ListFooterComponent={
-            visible.length > 0 ? (
+            visible.length > 0 && (partialError || !searching) ? (
               <Text
                 className={
                   partialError

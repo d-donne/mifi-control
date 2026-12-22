@@ -4,7 +4,10 @@ import { useLocalSearchParams } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 export default function ConversationScreen() {
-  const { phone } = useLocalSearchParams<{ phone: string }>();
+  const { phone, message } = useLocalSearchParams<{
+    phone: string;
+    message?: string;
+  }>();
   const colors = useAppColors();
 
   return (
@@ -12,7 +15,7 @@ export default function ConversationScreen() {
       edges={["top", "bottom"]}
       style={{ flex: 1, backgroundColor: colors.background }}
     >
-      <ThreadView phone={phone ?? ""} />
+      <ThreadView phone={phone ?? ""} openAt={message} />
     </SafeAreaView>
   );
 }

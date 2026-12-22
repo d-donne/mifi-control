@@ -19,6 +19,7 @@ export { default as Globe } from "lucide-react-native/icons/globe";
 export { default as GlobeX } from "lucide-react-native/icons/globe-x";
 export { default as Home } from "lucide-react-native/icons/house";
 export { default as Laptop } from "lucide-react-native/icons/laptop";
+export { default as List } from "lucide-react-native/icons/list";
 export { default as ListChecks } from "lucide-react-native/icons/list-checks";
 export { default as LogOut } from "lucide-react-native/icons/log-out";
 export { default as MessageCircle } from "lucide-react-native/icons/message-circle";
