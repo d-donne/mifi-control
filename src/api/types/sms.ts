@@ -65,6 +65,8 @@ export interface SmsMessage {
   SaveType: number;
   Priority: number;
   SmsType: number;
+  /** Only in the archive: the MiFi no longer holds it, so `Index` is stale. */
+  archived?: boolean;
   [key: string]: unknown;
 }
 

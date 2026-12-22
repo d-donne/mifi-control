@@ -1,5 +1,4 @@
 import { Box } from "@/components/ui/box";
-import ConfirmDialog from "@/components/common/ConfirmDialog";
 import Placeholder from "@/components/common/Placeholder";
 import { Button, ButtonText } from "@/components/ui/button";
 import { HStack } from "@/components/ui/hstack";
@@ -15,15 +14,12 @@ import {
 } from "@/src/api/utils/date";
 import { useAllSms } from "@/src/hooks/useAllSms";
 import { useAppColors } from "@/src/hooks/useAppColors";
-import {
-  useDeleteSms,
-  useMarkRead,
-  useSendSms,
-} from "@/src/hooks/useSmsActions";
+import { useMarkRead, useSendSms } from "@/src/hooks/useSmsActions";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import { useRouter } from "expo-router";
 import {
   CheckCheck,
+  CloudCheck,
   ChevronDown,
   ChevronLeft,
   ChevronUp,
@@ -44,10 +40,16 @@ import {
 import Composer from "./Composer";
 import HighlightedText from "./HighlightedText";
 import MessageActions from "./MessageActions";
+import {
+  RemovalDialog,
+  useCanLeaveMifi,
+  type RemovalRequest,
+} from "./RemovalActions";
 import SenderAvatar from "./SenderAvatar";
+import { PLACE_LABEL, PlaceMarks, usePlaceOf, type Place } from "./StoredIn";
 import {
   canReply,
-  deliveryByIndex,
+  deliveryByMessage,
   isOutgoing,
   messageKey,
   searchMessages,
@@ -77,7 +79,7 @@ type ThreadItem = { type: "day"; key: string; label: string } | MessageItem;
 
 function buildItems(
   messages: SmsMessage[],
-  delivery: Map<number, Delivery>,
+  delivery: Map<string, Delivery>,
 ): ThreadItem[] {
   const items: ThreadItem[] = [];
   let lastOutgoing = -1;
@@ -96,16 +98,17 @@ function buildItems(
         label: formatDayLabel(message.time),
       });
     }
+    const key = messageKey(message);
     const outgoing = isOutgoing(message);
     const gap = previous === null ? Infinity : message.time - previous.time;
     const status = statusLabel(
       message,
-      delivery.get(message.Index),
+      delivery.get(key),
       position === lastOutgoing,
     );
     items.push({
       type: "message",
-      key: String(message.Index),
+      key,
       message,
       outgoing,
       grouped:
@@ -116,7 +119,7 @@ function buildItems(
       status,
       failed:
         message.Smstat === Smstat.SEND_FAILED ||
-        delivery.get(message.Index) === "undelivered",
+        delivery.get(key) === "undelivered",
     });
     previous = message;
     previousDay = day;
@@ -177,6 +180,7 @@ function DaySeparator({ label }: { label: string }) {
 
 const MessageBubble = memo(function MessageBubble({
   item,
+  place,
   query,
   focused,
   selecting,
@@ -186,6 +190,7 @@ const MessageBubble = memo(function MessageBubble({
   onToggle,
 }: {
   item: MessageItem;
+  place: Place | null;
   query: string;
   focused: boolean;
   selecting: boolean;
@@ -215,9 +220,9 @@ const MessageBubble = memo(function MessageBubble({
         accessibilityHint={
           selecting
             ? "Tap to select"
-            : `${onOpen ? "Tap to show in the conversation. " : ""}Long press for copy, select and delete`
+            : `${onOpen ? "Tap to show in the conversation. " : ""}Long press for copy, select, remove and delete`
         }
-        accessibilityLabel={`${outgoing ? "Sent" : "Received"} ${formatFullDateTime(message.time)}: ${content || "message still arriving"}${status ? `. ${status}` : ""}`}
+        accessibilityLabel={`${outgoing ? "Sent" : "Received"} ${formatFullDateTime(message.time)}: ${content || "message still arriving"}${status ? `. ${status}` : ""}${place ? `. ${PLACE_LABEL[place]}` : ""}`}
         className={
           outgoing
             ? "max-w-[80%] rounded-2xl rounded-br-md bg-primary px-3.5 py-2 data-[active=true]:opacity-80"
@@ -251,15 +256,21 @@ const MessageBubble = memo(function MessageBubble({
             Message still arriving…
           </Text>
         )}
-        <Text
-          className={
-            outgoing
-              ? "mt-1 self-end text-[11px] text-primary-foreground/75"
-              : "mt-1 self-end text-[11px] text-muted-foreground"
-          }
-        >
-          {formatClockTime(message.time)}
-        </Text>
+        <HStack className="mt-1 items-center gap-1.5 self-end">
+          <Text
+            className={
+              outgoing
+                ? "text-[11px] text-primary-foreground/75"
+                : "text-[11px] text-muted-foreground"
+            }
+          >
+            {formatClockTime(message.time)}
+          </Text>
+          {place && (
+            // Keyed so a recycled row doesn't animate from another message.
+            <PlaceMarks key={item.key} place={place} onPrimary={outgoing} />
+          )}
+        </HStack>
       </Pressable>
       {status && (
         <Text
@@ -312,12 +323,15 @@ function SelectionHeader({
   allSelected,
   onCancel,
   onSelectAll,
+  onRemove,
   onDelete,
 }: {
   count: number;
   allSelected: boolean;
   onCancel: () => void;
   onSelectAll: () => void;
+  /** Missing when none of them can leave the MiFi. */
+  onRemove?: () => void;
   onDelete: () => void;
 }) {
   const colors = useAppColors();
@@ -346,6 +360,16 @@ function SelectionHeader({
           color={allSelected ? colors.mutedForeground : colors.foreground}
         />
       </Pressable>
+      {onRemove && (
+        <Pressable
+          onPress={onRemove}
+          accessibilityRole="button"
+          accessibilityLabel={`Remove ${count} messages from the MiFi`}
+          className="h-11 w-11 items-center justify-center rounded-full data-[active=true]:bg-card"
+        >
+          <CloudCheck size={22} color={colors.foreground} />
+        </Pressable>
+      )}
       <Pressable
         onPress={onDelete}
         disabled={count === 0}
@@ -540,7 +564,7 @@ export default function ThreadView({
     [all.data, phone],
   );
   const items = useMemo(
-    () => buildItems(messages, deliveryByIndex(messages, reports)),
+    () => buildItems(messages, deliveryByMessage(messages, reports)),
     [messages, reports],
   );
 
@@ -644,16 +668,15 @@ export default function ThreadView({
     return () => subscription.remove();
   }, [selecting, searching, listing]);
 
-  const [deleting, setDeleting] = useState<SmsMessage[] | null>(null);
-  const { mutate: deleteMessages } = useDeleteSms();
-  const confirmDelete = () => {
-    if (!deleting) return;
-    const indexes = deleting.map((m) => m.Index).filter((index) => index > 0);
-    deleteMessages(indexes);
+  const [removing, setRemoving] = useState<RemovalRequest | null>(null);
+  const canLeaveMifi = useCanLeaveMifi();
+  const placeOf = usePlaceOf();
+  const afterRemoval = ({ kind, messages: removed }: RemovalRequest) => {
     setSelected(null);
-    if (indexes.length >= deletable.length) router.back();
+    if (kind === "delete" && removed.length >= deletable.length) router.back();
   };
 
+  const [draft, setDraft] = useState("");
   const { mutate: send, error: sendError } = useSendSms();
 
   const renderItem = useCallback(
@@ -663,6 +686,7 @@ export default function ThreadView({
       ) : (
         <MessageBubble
           item={item}
+          place={placeOf(item.message)}
           query={query}
           focused={!showingResults && messageKey(item.message) === focusedKey}
           selecting={selected !== null}
@@ -672,7 +696,7 @@ export default function ThreadView({
           onToggle={toggle}
         />
       ),
-    [selected, toggle, query, focusedKey, showingResults, openResult],
+    [placeOf, selected, toggle, query, focusedKey, showingResults, openResult],
   );
 
   return (
@@ -685,7 +709,12 @@ export default function ThreadView({
           onSelectAll={() =>
             setSelected(new Set(selectable.map((m) => messageKey(m))))
           }
-          onDelete={() => setDeleting(chosen)}
+          onRemove={
+            canLeaveMifi(chosen)
+              ? () => setRemoving({ kind: "mifi", messages: chosen })
+              : undefined
+          }
+          onDelete={() => setRemoving({ kind: "delete", messages: chosen })}
         />
       ) : searching ? (
         <SearchHeader
@@ -787,6 +816,8 @@ export default function ThreadView({
       )}
       {canReply(phone) && !selecting && !searching && (
         <Composer
+          text={draft}
+          onChangeText={setDraft}
           disabled={!all.data}
           error={sendError?.message}
           onSend={(text, restore) =>
@@ -797,24 +828,13 @@ export default function ThreadView({
       <MessageActions
         message={actionsFor}
         onClose={() => setActionsFor(null)}
-        onDelete={(message) => setDeleting([message])}
+        onRemove={setRemoving}
         onSelect={toggle}
       />
-      <ConfirmDialog
-        isOpen={deleting !== null}
-        onClose={() => setDeleting(null)}
-        title={
-          deleting && deleting.length > 1
-            ? `Delete ${deleting.length} messages?`
-            : "Delete message?"
-        }
-        message={
-          deleting && deleting.length > 1
-            ? "They will be removed from the MiFi."
-            : "It will be removed from the MiFi."
-        }
-        confirmLabel="Delete"
-        onConfirm={confirmDelete}
+      <RemovalDialog
+        request={removing}
+        onClose={() => setRemoving(null)}
+        onConfirmed={afterRemoval}
       />
     </KeyboardAvoidingView>
   );

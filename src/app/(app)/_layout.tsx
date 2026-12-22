@@ -1,7 +1,13 @@
 import { HiLinkProvider } from "@/src/hooks/HiLinkProvider";
 import { useAppColors } from "@/src/hooks/useAppColors";
+import { useBackupRunner } from "@/src/hooks/useSmsBackup";
 import { SmsNotifier } from "@/src/notifications/SmsNotifier";
 import { Stack, type NativeStackNavigationOptions } from "expo-router";
+
+function BackupRunner() {
+  useBackupRunner();
+  return null;
+}
 
 export default function AppLayout() {
   const colors = useAppColors();
@@ -15,12 +21,14 @@ export default function AppLayout() {
   return (
     <HiLinkProvider>
       <SmsNotifier />
+      <BackupRunner />
       <Stack
         screenOptions={{ headerShown: false, animation: "slide_from_right" }}
       >
         <Stack.Screen name="data-plan" options={sheet} />
         <Stack.Screen name="device/[mac]" options={sheet} />
         <Stack.Screen name="sms-settings" options={sheet} />
+        <Stack.Screen name="sms-backup" options={sheet} />
         <Stack.Screen name="signal" options={sheet} />
         <Stack.Screen name="usage" options={sheet} />
         <Stack.Screen name="settings/device" options={sheet} />

@@ -12,6 +12,7 @@ export { default as ChevronRight } from "lucide-react-native/icons/chevron-right
 export { default as ChevronUp } from "lucide-react-native/icons/chevron-up";
 export { default as Circle } from "lucide-react-native/icons/circle";
 export { default as CircleCheck } from "lucide-react-native/icons/circle-check";
+export { default as CloudCheck } from "lucide-react-native/icons/cloud-check";
 export { default as Copy } from "lucide-react-native/icons/copy";
 export { default as Eye } from "lucide-react-native/icons/eye";
 export { default as EyeOff } from "lucide-react-native/icons/eye-off";

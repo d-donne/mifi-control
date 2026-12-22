@@ -74,6 +74,10 @@
       }
     },
     {
+      "files": ["index.ts"],
+      "rules": { "import/no-unassigned-import": "off" }
+    },
+    {
       "files": ["worker/**"],
       "rules": {
         "typescript/no-unsafe-type-assertion": "allow",

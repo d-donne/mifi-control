@@ -5,30 +5,33 @@ import { Text } from "@/components/ui/text";
 import { VStack } from "@/components/ui/vstack";
 import { useAppColors } from "@/src/hooks/useAppColors";
 import { SendHorizontal } from "@/components/icons";
-import { useState } from "react";
+import type { Dispatch, SetStateAction } from "react";
 import { smsSegments } from "./threads";
 
 export default function Composer({
+  text,
+  onChangeText,
   onSend,
   disabled = false,
   autoFocus = false,
   error = null,
 }: {
+  text: string;
+  onChangeText: Dispatch<SetStateAction<string>>;
   onSend: (text: string, restore: () => void) => void;
   disabled?: boolean;
   autoFocus?: boolean;
   error?: string | null;
 }) {
   const colors = useAppColors();
-  const [text, setText] = useState("");
   const canSend = !disabled && text.trim().length > 0;
   const segments = smsSegments(text);
 
   const send = () => {
     if (!canSend) return;
     const sent = text;
-    setText("");
-    onSend(sent, () => setText(sent));
+    onChangeText("");
+    onSend(sent, () => onChangeText((typedSince) => typedSince || sent));
   };
 
   return (
@@ -46,7 +49,7 @@ export default function Composer({
           <InputField
             multiline
             value={text}
-            onChangeText={setText}
+            onChangeText={onChangeText}
             placeholder="Text message"
             autoFocus={autoFocus}
             className="max-h-32 py-2.5"

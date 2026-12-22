@@ -1,16 +1,15 @@
-import {
-  deleteSms,
-  formatDeviceDate,
-  sendSms,
-  setSmsRead,
-} from "@/src/api/routes";
+import { messageKey } from "@/components/sms/threads";
+import { formatDeviceDate, sendSms, setSmsRead } from "@/src/api/routes";
 import { SmsType, Smstat, type SmsMessage } from "@/src/api/types/sms";
 import { useHiLinkClient } from "@/src/hooks/HiLinkProvider";
-import { ALL_SMS_QUERY_KEY, type AllSms } from "@/src/hooks/useAllSms";
+import { ALL_SMS_QUERY_KEY } from "@/src/hooks/useAllSms";
+import type { AllSms } from "@/src/sms/capture";
+import { deleteEverywhere } from "@/src/sms/remove";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import Toast from "react-native-toast-message";
 
 // The device keeps one session; SMS writes run one at a time.
-const SMS_WRITE_SCOPE = { id: "sms-write" };
+export const SMS_WRITE_SCOPE = { id: "sms-write" };
 
 function useRefreshSms() {
   const queryClient = useQueryClient();
@@ -60,23 +59,26 @@ export function useDeleteSms() {
   const refresh = useRefreshSms();
   return useMutation({
     scope: SMS_WRITE_SCOPE,
-    mutationFn: async (indexes: number[]) => {
-      for (const index of indexes) {
-        await deleteSms(client, index);
-      }
-    },
-    onMutate: (indexes) => {
-      const removed = new Set(indexes);
+    mutationFn: (messages: SmsMessage[]) => deleteEverywhere(client, messages),
+    onMutate: (messages) => {
+      const removed = new Set(messages.map(messageKey));
+      const remains = (m: SmsMessage) => !removed.has(messageKey(m));
       queryClient.setQueryData<AllSms>(
         ALL_SMS_QUERY_KEY,
         (data) =>
           data && {
             ...data,
-            messages: data.messages.filter((m) => !removed.has(m.Index)),
-            reports: data.reports.filter((m) => !removed.has(m.Index)),
+            messages: data.messages.filter(remains),
+            reports: data.reports.filter(remains),
           },
       );
     },
+    onError: (error) =>
+      Toast.show({
+        type: "error",
+        text1: "Couldn't delete",
+        text2: error.message,
+      }),
     onSettled: refresh,
   });
 }

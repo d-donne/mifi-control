@@ -1,4 +1,4 @@
-import { groupThreads, messageKey } from "@/components/sms/threads";
+import { messageKey } from "@/components/sms/threads";
 import { useAllSms, useSmsHeartbeat } from "@/src/hooks/useAllSms";
 import * as Notifications from "expo-notifications";
 import { useRouter } from "expo-router";
@@ -6,7 +6,7 @@ import { useEffect, useRef } from "react";
 import {
   ensureSmsPermissions,
   initSmsNotifications,
-  notifyThread,
+  notifyArrivals,
 } from "./sms";
 
 export function SmsNotifier() {
@@ -35,15 +35,7 @@ export function SmsNotifier() {
       (m) => m.Smstat === 0 && !seen.has(messageKey(m)),
     );
     for (const m of data.messages) seen.add(messageKey(m));
-    if (fresh.length === 0) return;
-
-    for (const thread of [...groupThreads(fresh)].reverse()) {
-      void notifyThread(
-        thread.phone,
-        thread.count,
-        thread.lastMessage.Content,
-      ).catch(() => {});
-    }
+    void notifyArrivals(fresh);
   }, [all.data]);
 
   const response = Notifications.useLastNotificationResponse();

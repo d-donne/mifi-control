@@ -149,7 +149,7 @@ export default function SignInScreen() {
     // The web UI re-checks a lockout every 6 s.
     refetchInterval: (query) => {
       const gate = query.state.data;
-      if (gate?.lockedMinutes || error?.kind === "blocked") return 6_000;
+      if (gate?.lockedMinutes || error?.kind === "locked") return 6_000;
       return gate?.reachable ? false : 3_000;
     },
     retry: false,
