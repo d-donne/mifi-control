@@ -2,6 +2,7 @@
 export { default as ArrowDown } from "lucide-react-native/icons/arrow-down";
 export { default as ArrowUp } from "lucide-react-native/icons/arrow-up";
 export { default as Ban } from "lucide-react-native/icons/ban";
+export { default as Bell } from "lucide-react-native/icons/bell";
 export { default as Cable } from "lucide-react-native/icons/cable";
 export { default as ChartPie } from "lucide-react-native/icons/chart-pie";
 export { default as CardSim } from "lucide-react-native/icons/card-sim";

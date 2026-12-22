@@ -43,6 +43,7 @@ example
 # generated native folders
 /ios
 /android
+/modules/*/android/build
 
 # generated files
 *.log

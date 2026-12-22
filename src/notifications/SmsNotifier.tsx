@@ -46,11 +46,13 @@ export function SmsNotifier() {
     ) {
       return;
     }
-    const phone = response.notification.request.content.data?.phone;
+    const { phone, screen } = response.notification.request.content.data ?? {};
     // Cleared so a remount (sign out and back in) doesn't reopen it.
     Notifications.clearLastNotificationResponse();
     if (typeof phone === "string" && phone.length > 0) {
       router.push({ pathname: "/conversation/[phone]", params: { phone } });
+    } else if (screen === "sms-settings") {
+      router.push("/sms-settings");
     }
   }, [response, router]);
 

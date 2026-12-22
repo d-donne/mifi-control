@@ -1,6 +1,7 @@
 import { groupThreads, messageKey } from "@/components/sms/threads";
 import type { SmsMessage } from "@/src/api/types/sms";
 import * as Notifications from "expo-notifications";
+import { notificationPrefsReady, useNotificationPrefs } from "./prefs";
 
 export const SMS_CHANNEL_ID = "sms";
 
@@ -64,6 +65,8 @@ const announced = new Set<string>();
 export async function notifyArrivals(messages: SmsMessage[]): Promise<void> {
   const fresh = messages.filter((m) => !announced.has(messageKey(m)));
   for (const m of fresh) announced.add(messageKey(m));
+  await notificationPrefsReady;
+  if (!useNotificationPrefs.getState().texts) return;
   for (const thread of groupThreads(fresh).reverse()) {
     await notifyThread(
       thread.phone,

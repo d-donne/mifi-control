@@ -178,7 +178,6 @@ function ConnectedBackup({ password, url }: { password: string; url: string }) {
 
 export default function BackupSheet() {
   const config = useBackup((s) => s.config);
-  const background = useBackup((s) => s.prefs.background);
   const syncError = useBackup((s) => s.error);
   const passwordChanged = useBackup((s) => s.passwordChanged);
   const archiveError = useAllSms().data?.archiveError;
@@ -216,12 +215,6 @@ export default function BackupSheet() {
         </>
       )}
       <Section>
-        <ToggleRow
-          label="Check while the app is closed"
-          detail="Every 15 minutes at best, on the MiFi's Wi-Fi. Signs you out of its web page."
-          value={background}
-          onChange={(next) => void setBackupPrefs({ background: next })}
-        />
         <ActionRow
           label={
             eraseArchive.isPending ? "Erasing…" : "Erase the copy on this phone"
