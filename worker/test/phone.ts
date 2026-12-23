@@ -1,4 +1,5 @@
 import { Database } from "bun:sqlite";
+import * as nodeCrypto from "node:crypto";
 import { join } from "node:path";
 import worker from "../src/index";
 
@@ -183,6 +184,8 @@ export const expoCrypto = {
 
 /** Stands in for the slow Argon2id; only its inputs matter here. */
 const quickCrypto = {
+  ...nodeCrypto,
+  Buffer,
   argon2: (
     _: string,
     { message, nonce }: { message: Uint8Array; nonce: Uint8Array },
@@ -198,7 +201,9 @@ const NATIVE: Record<string, string[]> = {
   "expo-secure-store": ["getItemAsync", "setItemAsync", "deleteItemAsync"],
   "expo-sqlite": ["openDatabaseAsync", "deleteDatabaseAsync"],
   "expo-crypto": Object.keys(expoCrypto),
-  "react-native-quick-crypto": ["argon2"],
+  "react-native-quick-crypto": Object.keys(quickCrypto).filter(
+    (name) => name !== "default",
+  ),
   "@/src/api/utils/xhr": ["xhrRequest"],
 };
 
