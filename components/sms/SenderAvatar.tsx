@@ -3,9 +3,12 @@ import { VStack } from "@/components/ui/vstack";
 import { useAppColors } from "@/src/hooks/useAppColors";
 import { User } from "@/components/icons";
 
+/** Latin and other alphabets; not digits, punctuation or half of an emoji. */
+const LETTER = /[a-z\u00C0-\u1FFF\u3040-\uD7FF]/i;
+
 /**
- * Initial for named senders ("MTN", "ABSA"); a person icon for phone
- * numbers and short codes, where a digit would mean nothing.
+ * Initial for contacts and named senders ("MTN", "ABSA"); a person icon for
+ * phone numbers and short codes, where a digit would mean nothing.
  */
 export default function SenderAvatar({
   name,
@@ -15,7 +18,7 @@ export default function SenderAvatar({
   size?: number;
 }) {
   const colors = useAppColors();
-  const letter = /[a-z]/i.exec(name)?.[0]?.toUpperCase();
+  const letter = LETTER.exec(name)?.[0]?.toUpperCase();
 
   return (
     <VStack

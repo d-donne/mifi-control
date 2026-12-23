@@ -14,6 +14,7 @@ import {
 } from "@/src/api/utils/date";
 import { useAllSms } from "@/src/hooks/useAllSms";
 import { useAppColors } from "@/src/hooks/useAppColors";
+import { openSaveContact, useContactName } from "@/src/hooks/useContactNames";
 import { useMarkRead, useSendSms } from "@/src/hooks/useSmsActions";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import { useRouter } from "expo-router";
@@ -28,6 +29,7 @@ import {
   List,
   Search,
   Trash2,
+  UserPlus,
   X,
 } from "@/components/icons";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -493,6 +495,11 @@ function ThreadHeader({
 }) {
   const router = useRouter();
   const colors = useAppColors();
+  const name = useContactName(phone);
+  const details = [
+    name && phone,
+    count !== undefined && (count === 1 ? "1 message" : `${count} messages`),
+  ].filter(Boolean);
   return (
     <HStack className="items-center gap-2 px-2 pt-1 pb-2">
       <Pressable
@@ -503,20 +510,30 @@ function ThreadHeader({
       >
         <ChevronLeft size={24} color={colors.foreground} />
       </Pressable>
-      <SenderAvatar name={phone} size={36} />
+      <SenderAvatar name={name ?? phone} size={36} />
       <VStack className="flex-1">
         <Text
           numberOfLines={1}
           className="text-base font-semibold text-foreground"
         >
-          {phone}
+          {name ?? phone}
         </Text>
-        {count !== undefined && (
-          <Text className="text-xs text-muted-foreground">
-            {count === 1 ? "1 message" : `${count} messages`}
+        {details.length > 0 && (
+          <Text numberOfLines={1} className="text-xs text-muted-foreground">
+            {details.join(" · ")}
           </Text>
         )}
       </VStack>
+      {!name && canReply(phone) && (
+        <Pressable
+          onPress={() => openSaveContact(phone)}
+          accessibilityRole="button"
+          accessibilityLabel="Save contact"
+          className="h-11 w-11 items-center justify-center rounded-full data-[active=true]:bg-card"
+        >
+          <UserPlus size={20} color={colors.foreground} />
+        </Pressable>
+      )}
       <Pressable
         onPress={onSearch}
         disabled={!count}
@@ -553,6 +570,7 @@ export default function ThreadView({
 }) {
   const router = useRouter();
   const all = useAllSms();
+  const name = useContactName(phone) ?? phone;
   const partialError = all.data?.error;
 
   const messages = useMemo(
@@ -796,7 +814,7 @@ export default function ThreadView({
           }}
           ListEmptyComponent={
             <Text className="pt-16 text-center text-sm text-muted-foreground">
-              No messages with {phone}.
+              No messages with {name}.
             </Text>
           }
           ListFooterComponent={

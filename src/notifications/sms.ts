@@ -1,5 +1,6 @@
 import { groupThreads, messageKey } from "@/components/sms/threads";
 import { Smstat, type SmsMessage } from "@/src/api/types/sms";
+import { contactName, refreshContacts } from "@/src/contacts/contacts";
 import type { AllSms } from "@/src/sms/capture";
 import { createQueue } from "@/src/sms/lock";
 import * as Notifications from "expo-notifications";
@@ -52,7 +53,7 @@ function notifyThread(
   const snippet = preview.trim().slice(0, 160);
   return Notifications.scheduleNotificationAsync({
     content: {
-      title: phone,
+      title: contactName(phone) ?? phone,
       body:
         count > 1
           ? `${count} new messages: ${snippet || "(new message)"}`
@@ -99,7 +100,8 @@ async function announce(messages: SmsMessage[]): Promise<void> {
   const fresh = messages.filter((m) => !announced.has(messageKey(m)));
   for (const m of fresh) announced.add(messageKey(m));
   await notificationPrefsReady;
-  if (!useNotificationPrefs.getState().texts) return;
+  if (fresh.length === 0 || !useNotificationPrefs.getState().texts) return;
+  await refreshContacts().catch(() => undefined);
   for (const thread of groupThreads(fresh).reverse()) {
     await notifyThread(
       thread.phone,

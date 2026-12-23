@@ -4,6 +4,7 @@ import { Input, InputField } from "@/components/ui/input";
 import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import { VStack } from "@/components/ui/vstack";
+import { useContacts, type PhoneContacts } from "@/src/contacts/contacts";
 import { useAllSms } from "@/src/hooks/useAllSms";
 import { useAppColors } from "@/src/hooks/useAppColors";
 import { useSendSms } from "@/src/hooks/useSmsActions";
@@ -14,11 +15,48 @@ import { KeyboardAvoidingView, Modal, ScrollView } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Composer from "./Composer";
 import SenderAvatar from "./SenderAvatar";
-import { canReply, groupThreads } from "./threads";
+import { canReply, contactKey, groupThreads, type SmsThread } from "./threads";
 
 /** "+233 24…", "233 24…" and "024…" all become "24…"; short codes stay. */
 function nationalNumber(phone: string): string {
   return phone.replace(/\D/g, "").replace(/^(?:233|0)/, "");
+}
+
+const MAX_SUGGESTIONS = 12;
+
+interface Suggestion {
+  key: string;
+  phone: string;
+  name?: string;
+}
+
+function matches({ phone, name }: Suggestion, typed: string): boolean {
+  if (/[^\d\s()+.-]/.test(typed)) {
+    return name?.toLowerCase().includes(typed.trim().toLowerCase()) ?? false;
+  }
+  return nationalNumber(phone).startsWith(nationalNumber(typed));
+}
+
+function suggest(
+  threads: SmsThread[],
+  contacts: PhoneContacts,
+  typed: string,
+): Suggestion[] {
+  const known = threads
+    .filter((t) => canReply(t.phone))
+    .map(({ phone }): Suggestion => {
+      const key = contactKey(phone);
+      return { key, phone, name: contacts.get(key)?.name };
+    });
+  const listed = new Set(known.map((s) => s.key));
+  const others = typed.trim()
+    ? [...contacts]
+        .filter(([key]) => !listed.has(key))
+        .map(([key, contact]): Suggestion => ({ key, ...contact }))
+    : [];
+  return [...known, ...others]
+    .filter((s) => matches(s, typed))
+    .slice(0, MAX_SUGGESTIONS);
 }
 
 function ComposeForm({ onClose }: { onClose: () => void }) {
@@ -33,16 +71,14 @@ function ComposeForm({ onClose }: { onClose: () => void }) {
   const recipient = phone.replace(/[\s-]/g, "");
   const valid = canReply(recipient);
 
+  const contacts = useContacts((s) => s.contacts);
+  const threads = useMemo(
+    () => groupThreads(all.data?.messages ?? []),
+    [all.data],
+  );
   const suggestions = useMemo(
-    () =>
-      groupThreads(all.data?.messages ?? [])
-        .filter(
-          (t) =>
-            canReply(t.phone) &&
-            nationalNumber(t.phone).startsWith(nationalNumber(recipient)),
-        )
-        .slice(0, 12),
-    [all.data, recipient],
+    () => suggest(threads, contacts, phone),
+    [threads, contacts, phone],
   );
 
   const openConversation = (to: string) => {
@@ -77,8 +113,9 @@ function ComposeForm({ onClose }: { onClose: () => void }) {
           <InputField
             value={phone}
             onChangeText={setPhone}
-            placeholder="Phone number"
-            keyboardType="phone-pad"
+            placeholder={contacts.size > 0 ? "Name or number" : "Phone number"}
+            keyboardType={contacts.size > 0 ? "default" : "phone-pad"}
+            autoCorrect={false}
             autoComplete="tel"
             autoFocus
           />
@@ -91,16 +128,25 @@ function ComposeForm({ onClose }: { onClose: () => void }) {
           keyboardShouldPersistTaps="handled"
           contentContainerClassName="px-2"
         >
-          {suggestions.map((thread) => (
+          {suggestions.map((s) => (
             <Pressable
-              key={thread.normalizedPhone}
-              onPress={() => openConversation(thread.phone)}
+              key={s.key}
+              onPress={() => openConversation(s.phone)}
               accessibilityRole="button"
-              accessibilityLabel={`Open conversation with ${thread.phone}`}
+              accessibilityLabel={`Open conversation with ${s.name ?? s.phone}`}
               className="flex-row items-center gap-3 rounded-2xl px-3 py-2 data-[active=true]:bg-card"
             >
-              <SenderAvatar name={thread.phone} size={34} />
-              <Text className="text-base text-foreground">{thread.phone}</Text>
+              <SenderAvatar name={s.name ?? s.phone} size={34} />
+              <VStack className="flex-1">
+                <Text numberOfLines={1} className="text-base text-foreground">
+                  {s.name ?? s.phone}
+                </Text>
+                {s.name && (
+                  <Text className="text-xs text-muted-foreground">
+                    {s.phone}
+                  </Text>
+                )}
+              </VStack>
             </Pressable>
           ))}
         </ScrollView>

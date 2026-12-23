@@ -1,4 +1,5 @@
 import { SmsType, Smstat, type SmsMessage } from "@/src/api/types/sms";
+import type { PhoneContacts } from "@/src/contacts/contacts";
 import { isDeliveryReport } from "@/src/api/routes";
 import { str } from "@/src/api/utils";
 
@@ -44,6 +45,16 @@ export function normalizePhone(raw: unknown): string {
   return digits.length > 9 ? digits.slice(-9) : digits;
 }
 
+/**
+ * Unlike `normalizePhone`, keeps the country code, so a stranger abroad can't
+ * take a contact's name. Numbers without one are Ghanaian, like the SIM.
+ */
+export function contactKey(phone: string): string {
+  const number = phone.replace(/[^\d+]/g, "").replace(/^00/, "+");
+  const ghana = /^(?:\+?2330?|0?)(\d{9})$/.exec(number);
+  return ghana ? `233${ghana[1]}` : number.replace("+", "");
+}
+
 export function groupThreads(messages: SmsMessage[]): SmsThread[] {
   const map = new Map<string, SmsThread>();
   for (const m of messages) {
@@ -71,9 +82,14 @@ export function groupThreads(messages: SmsMessage[]): SmsThread[] {
 export function filterThreads(
   threads: SmsThread[],
   query: string,
+  contacts: PhoneContacts,
 ): SmsThread[] {
   const q = query.trim().toLowerCase();
-  return threads.filter((t) => t.phone.toLowerCase().includes(q));
+  return threads.filter(
+    (t) =>
+      t.phone.toLowerCase().includes(q) ||
+      contacts.get(contactKey(t.phone))?.name.toLowerCase().includes(q),
+  );
 }
 
 export function searchMessages(

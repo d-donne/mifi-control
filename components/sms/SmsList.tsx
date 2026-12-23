@@ -11,13 +11,21 @@ import { VStack } from "@/components/ui/vstack";
 import { formatListTime } from "@/src/api/utils";
 import type { SmsMessage } from "@/src/api/types/sms";
 import { useAllSms, useDeviceNotifications } from "@/src/hooks/useAllSms";
+import { useContacts, type PhoneContacts } from "@/src/contacts/contacts";
 import { useAppColors } from "@/src/hooks/useAppColors";
+import { openSaveContact, useContactName } from "@/src/hooks/useContactNames";
 import { FlashList } from "@shopify/flash-list";
 import { useRouter } from "expo-router";
-import { MessageSquare, Search, SquarePen, X } from "@/components/icons";
+import {
+  MessageSquare,
+  Search,
+  SquarePen,
+  UserPlus,
+  X,
+} from "@/components/icons";
 import { memo, useCallback, useMemo, useState } from "react";
 import { RefreshControl } from "react-native";
-import ActionSheet from "./ActionSheet";
+import ActionSheet, { ActionItem } from "./ActionSheet";
 import ComposeSheet from "./ComposeSheet";
 import HighlightedText from "./HighlightedText";
 import {
@@ -28,6 +36,7 @@ import {
 import SenderAvatar from "./SenderAvatar";
 import { smsStorageLevel, SmsSettingsButton } from "./SmsStorage";
 import {
+  canReply,
   filterThreads,
   groupThreads,
   isOutgoing,
@@ -57,8 +66,9 @@ function searchItems(
   threads: SmsThread[],
   messages: SmsMessage[],
   query: string,
+  contacts: PhoneContacts,
 ): ListItem[] {
-  const senders = filterThreads(threads, query);
+  const senders = filterThreads(threads, query, contacts);
   const matches = searchMessages(messages, query).reverse();
   const items: ListItem[] = [];
   if (senders.length > 0) {
@@ -104,6 +114,7 @@ const ThreadRow = memo(function ThreadRow({
   const router = useRouter();
   const unread = item.unreadCount > 0;
   const preview = previewText(item);
+  const name = useContactName(item.phone) ?? item.phone;
 
   return (
     <Pressable
@@ -114,12 +125,12 @@ const ThreadRow = memo(function ThreadRow({
         })
       }
       onLongPress={() => onLongPress(item)}
-      accessibilityHint="Long press to delete it or remove it from the MiFi"
+      accessibilityHint="Long press to save the contact, delete it or remove it from the MiFi"
       accessibilityRole="button"
-      accessibilityLabel={`${item.phone}${unread ? `, ${item.unreadCount} unread` : ""}. ${preview}`}
+      accessibilityLabel={`${name}${unread ? `, ${item.unreadCount} unread` : ""}. ${preview}`}
       className="flex-row items-center gap-3 rounded-2xl px-3 py-3 data-[active=true]:bg-card"
     >
-      <SenderAvatar name={item.phone} />
+      <SenderAvatar name={name} />
       <VStack className="flex-1 gap-0.5">
         <HStack className="items-baseline gap-2">
           <Text
@@ -130,7 +141,7 @@ const ThreadRow = memo(function ThreadRow({
                 : "flex-1 text-base font-medium text-foreground"
             }
           >
-            {item.phone}
+            {name}
           </Text>
           <Text
             className={
@@ -175,6 +186,7 @@ const MessageRow = memo(function MessageRow({
 }) {
   const router = useRouter();
   const time = formatListTime(message.time);
+  const name = useContactName(message.Phone) ?? message.Phone;
 
   return (
     <Pressable
@@ -186,17 +198,17 @@ const MessageRow = memo(function MessageRow({
       }
       accessibilityRole="button"
       accessibilityHint="Opens the conversation at this message"
-      accessibilityLabel={`${message.Phone}, ${time}. ${message.Content.trim()}`}
+      accessibilityLabel={`${name}, ${time}. ${message.Content.trim()}`}
       className="flex-row items-center gap-3 rounded-2xl px-3 py-3 data-[active=true]:bg-card"
     >
-      <SenderAvatar name={message.Phone} />
+      <SenderAvatar name={name} />
       <VStack className="flex-1 gap-0.5">
         <HStack className="items-baseline gap-2">
           <Text
             numberOfLines={1}
             className="flex-1 text-base font-medium text-foreground"
           >
-            {message.Phone}
+            {name}
           </Text>
           <Text className="text-xs text-muted-foreground">{time}</Text>
         </HStack>
@@ -211,6 +223,36 @@ const MessageRow = memo(function MessageRow({
     </Pressable>
   );
 });
+
+function ThreadActionsHeader({
+  phone,
+  onClose,
+}: {
+  phone: string;
+  onClose: () => void;
+}) {
+  const name = useContactName(phone);
+  return (
+    <>
+      <VStack className="px-2 pb-2">
+        <Text className="text-base font-semibold text-foreground">
+          {name ?? phone}
+        </Text>
+        {name && <Text className="text-sm text-muted-foreground">{phone}</Text>}
+      </VStack>
+      {!name && canReply(phone) && (
+        <ActionItem
+          icon={UserPlus}
+          label="Save contact"
+          onPress={() => {
+            onClose();
+            openSaveContact(phone);
+          }}
+        />
+      )}
+    </>
+  );
+}
 
 function RowSkeleton() {
   return (
@@ -258,12 +300,13 @@ export default function SmsList() {
     () => groupThreads(all.data?.messages ?? []),
     [all.data],
   );
+  const contacts = useContacts((s) => s.contacts);
   const visible = useMemo(
     () =>
       query
-        ? searchItems(threads, all.data?.messages ?? [], query)
+        ? searchItems(threads, all.data?.messages ?? [], query, contacts)
         : threadItems(threads),
-    [threads, all.data, query],
+    [threads, all.data, query, contacts],
   );
   const unreadTotal = useMemo(
     () => threads.reduce((sum, t) => sum + t.unreadCount, 0),
@@ -404,9 +447,10 @@ export default function SmsList() {
       >
         {actionsFor && (
           <VStack>
-            <Text className="px-2 pb-2 text-base font-semibold text-foreground">
-              {actionsFor.phone}
-            </Text>
+            <ThreadActionsHeader
+              phone={actionsFor.phone}
+              onClose={() => setActionsFor(null)}
+            />
             <RemovalItems
               messages={threadMessages(
                 all.data?.messages ?? [],

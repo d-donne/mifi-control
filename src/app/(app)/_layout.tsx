@@ -1,5 +1,6 @@
 import { HiLinkProvider } from "@/src/hooks/HiLinkProvider";
 import { useAppColors } from "@/src/hooks/useAppColors";
+import { useContactsRefresh } from "@/src/hooks/useContactNames";
 import { useBackupRunner } from "@/src/hooks/useSmsBackup";
 import { BackgroundChecks } from "@/src/notifications/BackgroundChecks";
 import { BatteryNotifier } from "@/src/notifications/BatteryNotifier";
@@ -9,6 +10,11 @@ import { Stack, type NativeStackNavigationOptions } from "expo-router";
 
 function BackupRunner() {
   useBackupRunner();
+  return null;
+}
+
+function ContactsRefresh() {
+  useContactsRefresh();
   return null;
 }
 
@@ -28,6 +34,7 @@ export default function AppLayout() {
       <StorageNotifier />
       <BackgroundChecks />
       <BackupRunner />
+      <ContactsRefresh />
       <Stack
         screenOptions={{ headerShown: false, animation: "slide_from_right" }}
       >

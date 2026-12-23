@@ -1,10 +1,11 @@
-import { MessageSquare, Router } from "@/components/icons";
+import { MessageSquare, Router, Users } from "@/components/icons";
 import { Box } from "@/components/ui/box";
 import { Button, ButtonText } from "@/components/ui/button";
 import { Heading } from "@/components/ui/heading";
 import { HStack } from "@/components/ui/hstack";
 import { Text } from "@/components/ui/text";
 import { VStack } from "@/components/ui/vstack";
+import { askForContacts, useContacts } from "@/src/contacts/contacts";
 import { useAppColors } from "@/src/hooks/useAppColors";
 import {
   useAllSms,
@@ -13,7 +14,7 @@ import {
 } from "@/src/hooks/useAllSms";
 import { useRouter } from "expo-router";
 import type { ReactNode } from "react";
-import { ScrollView } from "react-native";
+import { Linking, ScrollView } from "react-native";
 import BackupCard from "./BackupCard";
 import { smsStorageLevel, SmsStorageCard } from "./SmsStorage";
 
@@ -35,6 +36,35 @@ function SettingRow({
       <Text className="text-muted-foreground" selectable>
         {value}
       </Text>
+    </HStack>
+  );
+}
+
+async function showContactNames(): Promise<void> {
+  if (!(await askForContacts())) await Linking.openSettings();
+}
+
+function ContactNamesCard() {
+  const colors = useAppColors();
+  const allowed = useContacts((s) => s.allowed);
+  if (allowed !== false) return null;
+  return (
+    <HStack className="items-center gap-3.5 rounded-3xl bg-card px-4 py-3.5">
+      <Box className="h-9 w-9 items-center justify-center rounded-xl bg-secondary">
+        <Users size={18} color={colors.foreground} />
+      </Box>
+      <VStack className="flex-1">
+        <Text className="text-foreground">Contact names</Text>
+        <Text className="text-xs text-muted-foreground">
+          Read from this phone&apos;s contacts. They stay on this phone.
+        </Text>
+      </VStack>
+      <Button
+        size="sm"
+        onPress={() => void showContactNames().catch(() => undefined)}
+      >
+        <ButtonText>Show</ButtonText>
+      </Button>
     </HStack>
   );
 }
@@ -67,6 +97,7 @@ export default function SmsSettings() {
         )}
 
         <BackupCard />
+        <ContactNamesCard />
 
         {config && (
           <VStack className="overflow-hidden rounded-3xl bg-card">
