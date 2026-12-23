@@ -1,3 +1,4 @@
+import { XMLParser } from "fast-xml-parser";
 import { HiLinkError } from "../errors";
 import type { HiLinkClient } from "../main";
 import type {
@@ -7,7 +8,14 @@ import type {
   MacFilterListRaw,
   RawMacFilterResponse,
 } from "../types";
-import { decodeHtmlEntities, num, str } from "../utils";
+import {
+  createSecretExchange,
+  decodeHtmlEntities,
+  num,
+  str,
+  type MifiPublicKey,
+  type SealedSecret,
+} from "../utils";
 
 const PRIMARY_SSID = "0";
 const BLOCKLIST_MODE = 2;
@@ -172,6 +180,7 @@ export interface WifiNetwork {
   name: string;
   enabled: boolean;
   guest: boolean;
+  hidden: boolean;
   /** "WPA2-PSK", "OPEN", … */
   security: string;
   /** Guest network turns itself off after this many hours; 0 = never. */
@@ -196,11 +205,59 @@ export async function getWifiSettings(
       name: s.WifiSsid,
       enabled: s.WifiEnable === "1",
       guest: s.wifiisguestnetwork === "1",
+      // Inverted on the wire: 0 means the name is broadcast.
+      hidden: s.WifiBroadcast === "1",
       security: s.WifiAuthmode,
       guestOffHours: num(s.wifiguestofftime),
     })),
     autoOffSeconds: main?.Wifioffenable === "1" ? num(main.Wifiofftime) : 0,
   };
+}
+
+// Entities stay encoded here so they're decoded once: twice would corrupt a
+// password that contains one literally.
+const secretParser = new XMLParser({
+  parseTagValue: false,
+  trimValues: false,
+  processEntities: false,
+});
+
+/**
+ * The settings above leave the password empty; the MiFi sends the passwords
+ * separately, encrypted, in the same order as the networks.
+ */
+export async function getWifiPassword(
+  client: HiLinkClient,
+  network: WifiNetwork,
+): Promise<string> {
+  const position = (await getBasicSsids(client)).findIndex(
+    (s) => s.Index === network.index,
+  );
+  const { response: key } = await client.requestAs<{
+    response: MifiPublicKey;
+  }>("/api/webserver/publickey");
+  const exchange = createSecretExchange(key);
+  const { response: sealed } = await client.requestAs<{
+    response: SealedSecret;
+  }>("/api/user/pwd", {
+    method: "POST",
+    bodyObj: { module: "wlan", nonce: exchange.nonce },
+  });
+  const xml = exchange.open(sealed);
+  const start = xml.indexOf("<response>");
+  if (start === -1) {
+    throw new HiLinkError("The MiFi's answer couldn't be read.");
+  }
+  const secrets = secretParser.parse(xml.slice(start)) as {
+    response?: { Ssids?: { Ssid?: WifiRecord | WifiRecord[] } };
+  };
+  const password = decodeHtmlEntities(
+    str(asList(secrets.response?.Ssids?.Ssid)[position]?.WifiWpapsk),
+  );
+  if (!password) {
+    throw new HiLinkError("The MiFi didn't send a password for this network.");
+  }
+  return password;
 }
 
 /** Restarts Wi-Fi (`WifiRestart: 1`), as the web UI's guest page does. */

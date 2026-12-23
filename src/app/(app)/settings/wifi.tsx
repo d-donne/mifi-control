@@ -5,6 +5,7 @@ import {
   MainNetworkInfo,
   useWifiSummary,
 } from "@/components/settings/WifiRows";
+import WifiShare from "@/components/settings/WifiShare";
 import { Text } from "@/components/ui/text";
 
 export default function WifiSheet() {
@@ -19,6 +20,7 @@ export default function WifiSheet() {
           {main && (
             <Section>
               <MainNetworkInfo network={main} />
+              {main.security !== "OPEN" && <WifiShare network={main} />}
             </Section>
           )}
           {guest && (

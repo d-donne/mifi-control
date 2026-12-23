@@ -1,8 +1,10 @@
 import { HiLinkError } from "@/src/api/errors";
 import {
+  getWifiPassword,
   getWifiSettings,
   setGuestWifi,
   setWifiAutoOff,
+  type WifiNetwork,
   type WifiSettings,
 } from "@/src/api/routes";
 import { sleep } from "@/src/api/utils";
@@ -87,5 +89,14 @@ export function useSetWifiAutoOff() {
     },
     onSettled: () =>
       queryClient.invalidateQueries({ queryKey: WIFI_QUERY_KEY }),
+  });
+}
+
+/** A mutation, so the password is fetched only on request and never cached. */
+export function useRevealWifiPassword() {
+  const client = useHiLinkClient();
+  return useMutation({
+    mutationFn: (network: WifiNetwork) => getWifiPassword(client, network),
+    gcTime: 0,
   });
 }

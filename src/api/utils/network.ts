@@ -68,3 +68,13 @@ export function describePlan(
   if (plan.SetMonthData !== 1 || !limit || limit.amount === 0) return "Not set";
   return `${limit.amount} ${limit.unit} · resets day ${plan.StartDay}`;
 }
+
+const escapeQr = (value: string) => value.replace(/[\\;,:"]/g, "\\$&");
+
+export function wifiQrText(
+  network: { name: string; hidden: boolean },
+  password: string,
+): string {
+  const hidden = network.hidden ? "H:true;" : "";
+  return `WIFI:T:WPA;S:${escapeQr(network.name)};P:${escapeQr(password)};${hidden};`;
+}
