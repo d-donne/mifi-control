@@ -8,20 +8,18 @@ This file is the single source of truth for project state. Architecture, device 
 
 ## Resume here
 
-_Last updated 2026-12-22._
+_Last updated 2026-12-23._
 
 **Git state when this was written** (check `git log` / `git status` first)
 
-- Everything is committed through `feat(navigation): SMS as the second tab`. This docs update is the last pending commit of the branch.
+- Everything is committed through `feat(settings): change the MiFi's admin password`. This docs update is the last pending commit of the branch.
 - Untracked on purpose, never commit: `assets/ui-frame.png` (the dashboard design mock), any `*.har` capture, local build output (`build-*.apk`, `eas-build.log`).
 
 **Next action:** set up and check the SMS backup and background alerts, which haven't been checked on a phone yet:
 
 1. In `worker/`: `bun run migrate`, then `bun run deploy` straight after ([`worker/README.md`](./worker/README.md)).
-2. `bun run prebuild`, then `bun run build:apk`. The backup and the background watch are native code, so an OTA update can't bring them to an older APK. Every phone using the backup needs this build.
-3. On the phone, check backup, removal from the MiFi, a second phone, search, and alerts with the app closed. The emulator can't test the 1 and 5 minute checks: they only run on Wi-Fi whose router is the MiFi.
-
-After that: Wi-Fi password reveal (Next steps 2).
+2. `bun run prebuild`, then `bun run build:apk`. The backup, the background watch, contact names and the encryption behind the Wi-Fi and admin passwords are native code, so an OTA update can't bring them to an older APK.
+3. On the phone, check backup, removal from the MiFi, a second phone, search, contact names, and alerts with the app closed. The emulator can't test the 10-second, 1 and 5 minute checks: they only run on Wi-Fi whose router is the MiFi.
 
 **SMS rules learned the hard way**
 
@@ -29,6 +27,7 @@ After that: Wi-Fi password reveal (Next steps 2).
 - `Index` is a storage slot and gets reused after deletes: identify a message by `messageKey` (`Index:Date`).
 - Received stamps carry the sending centre's zone (MTN +5:30, others +0): keep `Date` raw and derive `time` (`smsTime` + learned offsets in `src/sms/clock.ts`).
 - Sender IDs can be names, not numbers. `Count` in `sms-list` isn't a total. Message text needs `decodeHtmlEntities`.
+- People are told apart by `phoneKey` (`components/sms/threads.ts`), the full number with its country code; matching the last 9 digits mixed up strangers.
 - `delete-sms` takes only a slot number: list the MiFi again right before deleting and check the message is still in that slot (`src/sms/remove.ts`).
 - Confirm with `ConfirmDialog`, never `Alert.alert`. Use long-press menus; swipe actions would fight the pager.
 
@@ -97,35 +96,33 @@ Release-specific gotchas (`eas update` rewriting `app.json`, cleartext HTTP): [`
 
 ## Status
 
-| Area           | State                                                                                                                                                                                             |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Tooling        | SDK 58, TS 7, Oxlint/Oxfmt; typecheck and lint clean                                                                                                                                              |
-| Release        | EAS project `mobile-wifi-manager`, preview APK, OTA updates; installed on the owner's phone. The backup and background watch need a new APK                                                       |
-| Auth           | Sign-in flow, splash restore, lockout-safe client with a countdown, sign out                                                                                                                      |
-| Home           | Greeting + live pill, hero, battery/data rings, devices summary, quick action tiles                                                                                                               |
-| Theme          | Four palettes in light and dark, switchable live in Settings → Appearance                                                                                                                         |
-| Data plan      | Bottom sheet from Home and Settings                                                                                                                                                               |
-| Devices tab    | Capacity, connected, blocked, previously connected; detail sheet with rename / reset name / block / unblock / remove                                                                              |
-| SMS            | List, conversations, compose/reply, copy/delete, multi-select, delivery status, badge, clock offsets, settings sheet with storage                                                                 |
-| SMS search     | Conversations and matching messages in the list; search inside a conversation — **not checked on the phone**                                                                                      |
-| SMS backup     | Encrypted archive on the phone, optional end-to-end encrypted cloud copy kept in sync between phones, "Remove from MiFi" and "Free up space" — automated tests only, **not checked on the phone** |
-| Alerts         | New texts, MiFi battery and message storage, also while the app is closed (every 1, 5 or 15 min) — **not checked on the phone**                                                                   |
-| Settings       | Group cards (device, network, Wi-Fi, notifications, appearance, app) opening sheets; mobile data, data roaming, network type, guest Wi-Fi, idle auto-off, power off, restart                      |
-| Signal / usage | Signal detail sheet (RSRP/SINR/RSRQ, band, cell) and usage detail sheet (cycle/today/connection/lifetime, clear statistics)                                                                       |
-| Navigation     | Swipeable tabs (Home, SMS, Devices, Settings), conversation above tabs, content-height form sheets, offline banner; only the focused screen polls                                                 |
+| Area           | State                                                                                                                                                                                                    |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Tooling        | SDK 58, TS 7, Oxlint/Oxfmt; typecheck and lint clean                                                                                                                                                     |
+| Release        | EAS project `mobile-wifi-manager`, preview APK, OTA updates; installed on the owner's phone. Everything since the SMS backup needs a new APK                                                             |
+| Auth           | Sign-in flow, splash restore, lockout-safe client with a countdown, sign out, admin password change                                                                                                      |
+| Home           | Greeting + live pill, hero, battery/data rings, devices summary, quick action tiles                                                                                                                      |
+| Theme          | Four palettes in light and dark, switchable live in Settings → Appearance                                                                                                                                |
+| Data plan      | Bottom sheet from Home and Settings                                                                                                                                                                      |
+| Devices tab    | Capacity, connected, blocked, previously connected; detail sheet with rename / reset name / block / unblock / remove                                                                                     |
+| SMS            | List, conversations, compose/reply, copy/delete, multi-select, delivery status, badge, clock offsets, settings sheet with storage; contact names and "Save contact"                                      |
+| SMS search     | Conversations and matching messages in the list; search inside a conversation — **not checked on the phone**                                                                                             |
+| SMS backup     | Encrypted archive on the phone, optional end-to-end encrypted cloud copy kept in sync between phones, "Remove from MiFi" and "Free up space" — automated tests only, **not checked on the phone**        |
+| Alerts         | New texts, MiFi battery and message storage, also while the app is closed (every 10 s, 1, 5 or 15 min) — **not checked on the phone**                                                                    |
+| Settings       | Group cards (device, network, Wi-Fi, notifications, appearance, app) opening sheets; mobile data, data roaming, network type, Wi-Fi password and QR code, guest Wi-Fi, idle auto-off, power off, restart |
+| Signal / usage | Signal detail sheet (RSRP/SINR/RSRQ, band, cell) and usage detail sheet (cycle/today/connection/lifetime, clear statistics)                                                                              |
+| Navigation     | Swipeable tabs (Home, SMS, Devices, Settings), conversation above tabs, content-height form sheets, offline banner; only the focused screen polls                                                        |
 
-The owner confirmed on 2026-12-22 that everything built before SMS search works. The MiFi keeps listing a removed device for a while, so removal is optimistic and every hosts fetch hides it until the MiFi drops it (max 60 s, `useLanHosts.ts`).
+The owner confirmed on 2026-12-22 that everything built before SMS search works. They confirmed the Wi-Fi password and the admin password change on 2026-12-23; what happens when a password change is refused or its reply is lost has only run against a simulated MiFi. The MiFi keeps listing a removed device for a while, so removal is optimistic and every hosts fetch hides it until the MiFi drops it (max 60 s, `useLanHosts.ts`).
 
 ---
 
 ## Next steps (ordered)
 
 1. **Set up the backup server, build a new APK and run the phone checks** (Next action above).
-2. **Wi-Fi password reveal + share QR, then admin password change:** needs RSA-OAEP, PBKDF2 and AES-CBC in JS (no native code; `expo-crypto` has neither). Full protocol detail in `p-docs/device-features.md`. A mistake in the password-change flow can lock the owner out of the web UI, so it needs explicit go-ahead and only ships after a design review.
-3. **Profile button → account settings** (change the admin password and similar), when the app's messages and auth screens get their pass; removed from the Home header until then. Folds into item 2 once the admin-password flow exists.
-4. Minor: received times can read a few seconds ahead of the sender's clock (the owner will flag it if it matters).
-5. Later: re-validate the session on app foreground (auth slice E), throughput chart (tried and dropped; it didn't fit), capture `monitoring/month_used`, try `user/heartbeat` if sessions expire on quiet screens, crash reporting (EAS Observe or Sentry).
-6. Later, for the backup: instant alerts on a second phone, and Google Drive for people without a server ([`p-docs/sms-backup.md`](./p-docs/sms-backup.md)).
+2. Minor: received times can read a few seconds ahead of the sender's clock (the owner will flag it if it matters).
+3. Later: re-validate the session on app foreground (auth slice E), throughput chart (tried and dropped; it didn't fit), capture `monitoring/month_used`, try `user/heartbeat` if sessions expire on quiet screens, crash reporting (EAS Observe or Sentry).
+4. Later, for the backup: instant alerts on a second phone, and Google Drive for people without a server ([`p-docs/sms-backup.md`](./p-docs/sms-backup.md)).
 
 ---
 

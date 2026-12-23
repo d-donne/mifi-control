@@ -2,12 +2,23 @@
 
 What changed and what was learned, by date. The details are in the commits.
 
+## 2026-12-23
+
+- **Contact names** in the SMS list, conversations, search and notifications, and "Save contact" for unknown numbers (`a3fddb4`).
+- **Similar numbers kept apart:** conversations were grouped by a number's last 9 digits, so a reply or delete could reach someone else (`75a3559`).
+- **Checks every 10 seconds** as an option, and long texts announced in the same check instead of 5 to 15 minutes later (`67047ff`).
+- **Local builds** were killed at the 10 GB cap: eight Gradle workers each started a compiler per core. Now two (`dc543b3`).
+- **Wi-Fi password and share QR** in Settings → Wi-Fi (`c4f5f88`). The first live try failed on the reply's XML header, which can arrive garbled; the app now skips to `<response>`, as the web UI does.
+- **Account sheet** behind a profile button on Home: who is signed in, and sign out (`539a1ad`).
+- **Admin password change** from the account sheet (`ef97e14`). The request is sent once and the new password is saved first, so a lost reply or a killed app doesn't lose it. A review before the commit fixed eight faults, among them saving a password the MiFi never took. The form has its own sheet: inside the account sheet, the keyboard covered its button.
+- **Backup tests** had failed since the app started showing the Wi-Fi password: their stand-in for `react-native-quick-crypto` lacked the functions it uses (`290ef9e`).
+
 ## 2026-12-22
 
-- **SMS search:** conversations and matching messages in the list, and search inside a conversation (`9116a85`).
-- **SMS backup:** an encrypted server (`40d52ce`), an encrypted archive on the phone, "Remove from MiFi" and "Free up space" (`00280c6`), then sync between phones (`481a292`). Forwarding by the MiFi itself was ruled out: this model doesn't offer it.
-- **Alerts:** a native watch checks for new texts every 1 or 5 minutes while the app is closed, with alerts for a low MiFi battery and nearly full storage (`468c2c4`). Texts are announced even when the archive can't be opened (`deeedf1`).
-- **UI:** neutral icons on the settings cards, because tinted ones looked like switched-on toggles (`e4e690c`). SMS is the second tab (`04bbb72`).
+- **SMS search:** conversations and matching messages in the list, and search inside a conversation (`1b868a0`).
+- **SMS backup:** an encrypted server (`5dbc963`), an encrypted archive on the phone, "Remove from MiFi" and "Free up space" (`9da60ee`), then sync between phones (`583ddaf`). Forwarding by the MiFi itself was ruled out: this model doesn't offer it.
+- **Alerts:** a native watch checks for new texts every 1 or 5 minutes while the app is closed, with alerts for a low MiFi battery and nearly full storage (`9b054a1`). Texts are announced even when the archive can't be opened (`3e6d2ff`).
+- **UI:** neutral icons on the settings cards, because tinted ones looked like switched-on toggles (`a1db0b1`). SMS is the second tab (`06ce6be`).
 
 ## 2026-11-09
 
@@ -26,7 +37,7 @@ What changed and what was learned, by date. The details are in the commits.
 
 ## 2026-11-04
 
-- **Release prep:** renamed to Mobile WiFi, package `com.ddonne.mobilewifimanager` (`7dda141`). EAS Update (`3ebc0ff`), fingerprint runtime (`5bd2cfc`), app icon and splash (`b8b3fc8`), build scripts (`af22e95`). APK from 99 to 17 MB (`cd46168`).
+- **Release prep:** renamed to Mobile WiFi, package `com.ddonne.mobilewifimanager` (`7dda141`). EAS Update (`3ebc0ff`), fingerprint runtime (`cd46168`), app icon and splash (`b8b3fc8`), build scripts (`af22e95`). APK from 99 to 17 MB (`cd46168`).
 - **Review fixes:** only the focused screen polls, quieter errors, no session ID in logs (`c0eb1e2`). Messages identified by `Index:Date`, because the MiFi reuses slots (`e8611bc`).
 - **SMS times:** offsets are learned only from real arrivals. Old messages reappearing after deletes had shifted whole conversations by hours (`d39f9d3`).
 - **Error screen** instead of a crash; storage and overlay permissions blocked (`03e878a`).

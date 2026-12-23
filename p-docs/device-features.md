@@ -1,6 +1,6 @@
 # Device Features — Research
 
-Built since: storage meter, signal and usage sheets, data roaming, network mode, guest Wi-Fi, idle auto-off, power off and the lockout countdown. Still open: maximum Wi-Fi clients, and everything under "Needs crypto work".
+Built since: storage meter, signal and usage sheets, data roaming, network mode, guest Wi-Fi, idle auto-off, power off and the lockout countdown. The Wi-Fi password and share QR are built too, and so is the admin password change. Still open: maximum Wi-Fi clients, and changing the Wi-Fi name or password.
 
 Researched 2026-11-09 on the E5576-320 (firmware 11.0.1.1, WebUI W11SP6C03). Three sources:
 
@@ -69,15 +69,32 @@ GET `ssids.ssid[]`: `Wifioffenable 0`, `Wifiofftime 600` (seconds), `WifiMode b/
 
 `wifiadvanced.js` sets `wifi_max_assoc` per SSID in `multi-basic-settings`. `TotalWifiUser 16`; `wifi_chip_maxassoc 10` in `wifi-feature-switch`. Same Wi-Fi restart caveat.
 
-## Needs crypto work (not blocked, bigger)
+## Uses encryption
 
 ### Show the Wi-Fi password / share QR — `user/pwd`
 
-`guestwifi.js` `getWifiKey`: POST `user/pwd` `{ module: "wlan", nonce: RSA(nonce + salt) }`, response `{ pwd, hash, iter }`; the client derives a key with SCRAM `saltedPassword(nonce, salt, iter)` (PBKDF2-SHA256) and AES-decrypts `pwd`. `multi-basic-settings` returns `WifiWpapsk` empty on purpose. This unblocks the Wi-Fi share QR (`isShowQrCode 1` on the main SSID). Needs RSA-OAEP (BigInt modpow + OAEP padding), PBKDF2 and AES in JS: `expo-crypto` has neither RSA nor AES-CBC.
+Checked against `guestwifi.js` `getWifiKey` on 2026-12-23. `multi-basic-settings` returns `WifiWpapsk` empty on purpose; this is the only way to read it. Page scripts need a signed-in session (`125002` without one), but `webserver/publickey` doesn't report a missing one that way (`100006`, or a normal answer), so make another signed-in request first.
+
+1. Make two random 32-byte values as hex: `nonce` and `salt`.
+2. POST `user/pwd` as plain XML: `{ module: "wlan", nonce: RSA(base64(nonce + salt)) }`, with RSA-OAEP (SHA-1) and hex output.
+3. The answer is `{ pwd, hash, iter }`. Derive 32 bytes with PBKDF2-SHA256: the password is `nonce` **as hex text**, the salt is `salt` **decoded to bytes**.
+4. Split them: bytes 0–15 are the AES key, 16–23 the IV, 24–31 the HMAC key. The IV is only 8 bytes; CryptoJS treats the missing 8 as zeros, and the MiFi seems to use something else, so the first 16 bytes of the result can be garbled.
+5. `hash` must equal HMAC-SHA256 of the ciphertext. Then decrypt with AES-128-CBC, PKCS#7.
+6. Drop everything before `<response>`, as the web UI does: the XML header isn't reliable (on the live MiFi it failed to parse). The rest is XML, `<response><Ssids><Ssid>…`, matched to the networks in `multi-basic-settings` **by position**.
+
+Built with `react-native-quick-crypto` in `src/api/utils/crypto.ts` (`createSecretExchange`).
 
 ### Change the admin password — `user/password_scram`
 
-`modifypassword.js` posts to `user/password_scram` (`;enc`), SCRAM-derived. Read the full flow before building; a mistake here locks the owner out of the web UI.
+Read from `modifypassword.js` on 2026-12-23. Built, and confirmed by the owner that day; the refusal codes have only been seen in a simulation. Despite the endpoint's name there is no SCRAM step.
+
+- POST `user/password_scram` with `{ username: "admin", currentpassword, newpassword }`, both passwords as typed.
+- The **whole XML body** is encrypted: `Content-Type: application/x-www-form-urlencoded; charset=UTF-8;enc`, body in the RSA scheme above. Salamek's client also sends an `encrypt_transmit: encrypt_transmit` header.
+- Answers: `OK`; `108008` or `125002` = current password not accepted, back to sign-in; `108012` = refused as the same password; the web UI shows anything else as a wrong current password. `125002` is also the ordinary expired-session code, so this request must not go through the client's sign-in-and-retry.
+- On `OK` the web UI stops its heartbeat and goes back to sign-in.
+- Web UI rules: at most 32 characters, printable ASCII, no leading space, and not "weak" (6 or more characters of at least two kinds, not mostly repeats). The firmware can switch on stricter rules (`webRule`, `webMinLength`); their values weren't read.
+- The web UI passes both passwords through `xss()`, whose code wasn't found. A new password made only of characters no escaping touches (letters, digits, `!@#$%*+-_.?`) avoids the question.
+- `wifipwdsamewithwebpwd` is `0`: the Wi-Fi password is separate and doesn't change.
 
 ### Change Wi-Fi name / password
 
