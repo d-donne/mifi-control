@@ -18,7 +18,11 @@ import type {
   SessionTokenResponse,
   StateLoginResponse,
 } from "./types";
-import { encodePassword } from "./utils/crypto";
+import {
+  encodePassword,
+  encryptForMifi,
+  type MifiPublicKey,
+} from "./utils/crypto";
 import { xhrRequest, type XhrResponse } from "./utils/xhr";
 
 /**
@@ -88,6 +92,8 @@ export class HiLinkClient {
    */
   private loginInFlight: Promise<void> | null = null;
 
+  private readonly running = new Set<Promise<unknown>>();
+
   /**
    * Set once the device rejects these credentials (108001/2/6) or starts
    * throttling (108007). The E5576 counts every failed login toward a
@@ -119,13 +125,15 @@ export class HiLinkClient {
     this.password = password;
   }
 
+  /** `provePassword`: fail when the MiFi signs in without checking the password. */
   static async connect(
     baseUrl: string,
     username: string,
     password: string,
+    provePassword = false,
   ): Promise<HiLinkClient> {
     const client = new HiLinkClient(baseUrl, username, password);
-    await client.ensureLoggedIn();
+    await client.ensureLoggedIn(provePassword);
     return client;
   }
 
@@ -164,7 +172,7 @@ export class HiLinkClient {
    * Anything else (logged out, unreachable state endpoint, no cookie yet)
    * falls through to a full triggerLogin().
    */
-  private async ensureLoggedIn(): Promise<void> {
+  private async ensureLoggedIn(provePassword: boolean): Promise<void> {
     if (this.cookie) {
       try {
         const res = await xhrRequest(`${this.baseUrl}/api/user/state-login`, {
@@ -182,7 +190,7 @@ export class HiLinkClient {
         // fall through to full login
       }
     }
-    await this.triggerLogin();
+    await this.triggerLogin(provePassword);
   }
 
   /**
@@ -250,6 +258,22 @@ export class HiLinkClient {
     }
   }
 
+  encryptBody(bodyObj: Record<string, unknown>, key: MifiPublicKey): string {
+    const xml = this.builder.build({ request: bodyObj });
+    return encryptForMifi(`<?xml version="1.0" encoding="UTF-8"?>${xml}`, key);
+  }
+
+  /**
+   * Closes this client to everything else, then sends one last request that is
+   * never repeated and never signs in again. Requests already running finish
+   * first: they share its CSRF tokens.
+   */
+  async closeWith<T>(path: string, encryptedBody: string): Promise<T> {
+    this.close();
+    await Promise.allSettled(this.running);
+    return this.request<T>(path, { method: "POST", encryptedBody }, true);
+  }
+
   /** For the login steps: only a NETWORK failure lets background checks sign in again. */
   private async reach(
     path: string,
@@ -283,7 +307,7 @@ export class HiLinkClient {
    * yielded no CSRF tokens (older firmware, or a future firmware update
    * that drops the meta tags).
    */
-  private async triggerLogin(): Promise<void> {
+  private async triggerLogin(provePassword = false): Promise<void> {
     const home = await this.fetchHomePage();
 
     this.tokenPool = extractCsrfTokens(home.body);
@@ -336,6 +360,12 @@ export class HiLinkClient {
       if (LOGIN_ALREADY_LOGGED_IN_CODES.has(code)) {
         // 108003: device says this session is already authenticated.
         // Salamek treats it as success — proceed to pool rotation below.
+        if (provePassword) {
+          throw new HiLinkError(
+            "The MiFi still has the last session open, so it didn't check the password. Try again in a few minutes.",
+            loginBody.error.code,
+          );
+        }
       } else if (LOGIN_WRONG_CREDENTIALS_CODES.has(code)) {
         throw new HiLinkError(
           `Wrong username or password (code ${code}).`,
@@ -479,6 +509,7 @@ export class HiLinkClient {
     opts: {
       method?: "GET" | "POST";
       bodyObj?: Record<string, unknown>;
+      encryptedBody?: string;
     } = {},
     retried = false,
   ): Promise<T> {
@@ -492,10 +523,17 @@ export class HiLinkClient {
       Referer: this.referer,
     };
     if (token) headers.__RequestVerificationToken = token;
+    if (opts.encryptedBody) {
+      headers["Content-Type"] =
+        "application/x-www-form-urlencoded; charset=UTF-8;enc";
+      headers.encrypt_transmit = "encrypt_transmit";
+    }
 
-    const body = opts.bodyObj
-      ? this.builder.build({ request: opts.bodyObj })
-      : undefined;
+    const body =
+      opts.encryptedBody ??
+      (opts.bodyObj
+        ? this.builder.build({ request: opts.bodyObj })
+        : undefined);
 
     const res = await xhrRequest(`${this.baseUrl}${path}`, {
       method: opts.method ?? "GET",
@@ -546,6 +584,10 @@ export class HiLinkClient {
     } = {},
   ): Promise<T> {
     if (this.closed) return Promise.reject(sessionClosedError());
-    return this.request<T>(path, opts);
+    const request = this.request<T>(path, opts);
+    const settle = () => this.running.delete(request);
+    this.running.add(request);
+    request.then(settle, settle);
+    return request;
   }
 }

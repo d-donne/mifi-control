@@ -1,6 +1,7 @@
 import ConfirmDialog from "@/components/common/ConfirmDialog";
 import { LogOut } from "@/components/icons";
 import { Button, ButtonText } from "@/components/ui/button";
+import { useChangeAdminPassword } from "@/src/hooks/useAdminPassword";
 import { useAppColors } from "@/src/hooks/useAppColors";
 import { useSession } from "@/src/hooks/useSession";
 import { useState } from "react";
@@ -8,6 +9,7 @@ import { useState } from "react";
 export default function SignOutButton() {
   const colors = useAppColors();
   const signOut = useSession((s) => s.signOut);
+  const { busy } = useChangeAdminPassword();
   const [confirming, setConfirming] = useState(false);
 
   return (
@@ -16,6 +18,7 @@ export default function SignOutButton() {
         variant="outline"
         size="lg"
         className="rounded-full"
+        isDisabled={busy}
         onPress={() => setConfirming(true)}
       >
         <LogOut size={18} color={colors.destructive} />

@@ -41,6 +41,9 @@ export const TOKEN_ERROR_CODES = new Set<string>([
   "125003",
 ]);
 
+/** user/password_scram: the new password is one the MiFi won't take again. */
+export const SAME_PASSWORD_CODE = "108012";
+
 /** Client-side codes for HiLinkErrors that don't come from the device. */
 export const NETWORK_ERROR_CODE = "NETWORK";
 export const SESSION_CLOSED_CODE = "SESSION_CLOSED";

@@ -1,5 +1,5 @@
-import { Copy, Eye, EyeOff } from "@/components/icons";
-import { Input, InputField, InputSlot } from "@/components/ui/input";
+import SecretInput from "@/components/common/SecretInput";
+import { Copy } from "@/components/icons";
 import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import { VStack } from "@/components/ui/vstack";
@@ -47,7 +47,6 @@ export default function PasswordField({
   /** Choosing a new password rather than entering an existing one. */
   creating: boolean;
 }) {
-  const colors = useAppColors();
   const [visible, setVisible] = useState(false);
 
   const generate = async () => {
@@ -57,31 +56,17 @@ export default function PasswordField({
 
   return (
     <VStack className="gap-1.5">
-      <Text className="text-sm text-foreground">{label}</Text>
-      <Input>
-        <InputField
-          value={value}
-          onChangeText={onChange}
-          secureTextEntry={!visible}
-          autoCapitalize="none"
-          autoCorrect={false}
-          autoComplete={creating ? "new-password" : "current-password"}
-          placeholder={
-            creating ? `At least ${MIN_PASSWORD_LENGTH} characters` : ""
-          }
-        />
-        <InputSlot
-          onPress={() => setVisible((shown) => !shown)}
-          accessibilityLabel={visible ? "Hide password" : "Show password"}
-          className="pr-1"
-        >
-          {visible ? (
-            <EyeOff size={18} color={colors.mutedForeground} />
-          ) : (
-            <Eye size={18} color={colors.mutedForeground} />
-          )}
-        </InputSlot>
-      </Input>
+      <SecretInput
+        label={label}
+        value={value}
+        onChange={onChange}
+        visible={visible}
+        onVisibleChange={setVisible}
+        creating={creating}
+        placeholder={
+          creating ? `At least ${MIN_PASSWORD_LENGTH} characters` : ""
+        }
+      />
       {creating && (
         <>
           <Pressable

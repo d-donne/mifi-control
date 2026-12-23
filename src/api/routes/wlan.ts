@@ -13,9 +13,9 @@ import {
   decodeHtmlEntities,
   num,
   str,
-  type MifiPublicKey,
   type SealedSecret,
 } from "../utils";
+import { getPublicKey } from "./user";
 
 const PRIMARY_SSID = "0";
 const BLOCKLIST_MODE = 2;
@@ -233,10 +233,7 @@ export async function getWifiPassword(
   const position = (await getBasicSsids(client)).findIndex(
     (s) => s.Index === network.index,
   );
-  const { response: key } = await client.requestAs<{
-    response: MifiPublicKey;
-  }>("/api/webserver/publickey");
-  const exchange = createSecretExchange(key);
+  const exchange = createSecretExchange(await getPublicKey(client));
   const { response: sealed } = await client.requestAs<{
     response: SealedSecret;
   }>("/api/user/pwd", {

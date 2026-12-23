@@ -48,7 +48,10 @@ export interface SealedSecret {
 const base64url = (hex: string) =>
   Buffer.from(hex, "hex").toString("base64url");
 
-function encryptForMifi(text: string, key: MifiPublicKey): string {
+// The most OAEP with SHA-1 fits in the MiFi's 2048-bit key.
+const RSA_BLOCK = 214;
+
+export function encryptForMifi(text: string, key: MifiPublicKey): string {
   const publicKey = createPublicKey({
     key: {
       kty: "RSA",
@@ -57,14 +60,19 @@ function encryptForMifi(text: string, key: MifiPublicKey): string {
     },
     format: "jwk",
   });
-  return publicEncrypt(
-    {
-      key: publicKey,
-      padding: constants.RSA_PKCS1_OAEP_PADDING,
-      oaepHash: "sha1",
-    },
-    Buffer.from(btoa(text)),
-  ).toString("hex");
+  const encoded = btoa(text);
+  let encrypted = "";
+  for (let i = 0; i < encoded.length; i += RSA_BLOCK) {
+    encrypted += publicEncrypt(
+      {
+        key: publicKey,
+        padding: constants.RSA_PKCS1_OAEP_PADDING,
+        oaepHash: "sha1",
+      },
+      Buffer.from(encoded.slice(i, i + RSA_BLOCK)),
+    ).toString("hex");
+  }
+  return encrypted;
 }
 
 /** The web UI's scheme for reading stored passwords (`getWifiKey` in guestwifi.js). */

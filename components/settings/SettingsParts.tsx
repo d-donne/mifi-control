@@ -90,7 +90,10 @@ export function SettingsSheet({
 }) {
   const router = useRouter();
   return (
-    <ScrollView contentContainerClassName="px-4 pt-6 pb-10">
+    <ScrollView
+      contentContainerClassName="px-4 pt-6 pb-10"
+      keyboardShouldPersistTaps="handled"
+    >
       <VStack space="lg">
         <HStack className="items-center">
           <Heading size="xl" className="flex-1">
