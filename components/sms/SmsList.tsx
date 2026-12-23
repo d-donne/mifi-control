@@ -57,7 +57,7 @@ type ListItem =
 function threadItems(threads: SmsThread[]): ListItem[] {
   return threads.map((thread) => ({
     type: "thread",
-    key: thread.normalizedPhone,
+    key: thread.key,
     thread,
   }));
 }

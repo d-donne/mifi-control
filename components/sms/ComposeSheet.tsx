@@ -15,7 +15,7 @@ import { KeyboardAvoidingView, Modal, ScrollView } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Composer from "./Composer";
 import SenderAvatar from "./SenderAvatar";
-import { canReply, contactKey, groupThreads, type SmsThread } from "./threads";
+import { canReply, groupThreads, type SmsThread } from "./threads";
 
 /** "+233 24…", "233 24…" and "024…" all become "24…"; short codes stay. */
 function nationalNumber(phone: string): string {
@@ -44,10 +44,11 @@ function suggest(
 ): Suggestion[] {
   const known = threads
     .filter((t) => canReply(t.phone))
-    .map(({ phone }): Suggestion => {
-      const key = contactKey(phone);
-      return { key, phone, name: contacts.get(key)?.name };
-    });
+    .map(({ key, phone }): Suggestion => ({
+      key,
+      phone,
+      name: contacts.get(key)?.name,
+    }));
   const listed = new Set(known.map((s) => s.key));
   const others = typed.trim()
     ? [...contacts]

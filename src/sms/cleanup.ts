@@ -1,4 +1,4 @@
-import { normalizePhone } from "@/components/sms/threads";
+import { phoneKey } from "@/components/sms/threads";
 import type { HiLinkClient } from "@/src/api/main";
 import { getSmsCount, isDeliveryReport } from "@/src/api/routes";
 import { Smstat, type SmsCount } from "@/src/api/types/sms";
@@ -30,7 +30,7 @@ export function planCleanup(rows: ArchiveRow[], used: number): ArchiveRow[] {
   for (const { row, message } of newestFirst) {
     if (!message) continue;
     if (!isDeliveryReport(message)) {
-      const contact = normalizePhone(row.phone);
+      const contact = phoneKey(row.phone);
       const count = kept.get(contact) ?? 0;
       if (count < KEEP_PER_CONVERSATION) {
         kept.set(contact, count + 1);

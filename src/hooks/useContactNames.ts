@@ -1,4 +1,4 @@
-import { contactKey } from "@/components/sms/threads";
+import { phoneKey } from "@/components/sms/threads";
 import {
   refreshContacts,
   saveContact,
@@ -9,7 +9,7 @@ import { AppState } from "react-native";
 import Toast from "react-native-toast-message";
 
 export function useContactName(phone: string): string | undefined {
-  return useContacts((s) => s.contacts.get(contactKey(phone))?.name);
+  return useContacts((s) => s.contacts.get(phoneKey(phone))?.name);
 }
 
 /** Contacts are edited in other apps, so they're read again on every return. */

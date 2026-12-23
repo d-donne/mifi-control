@@ -1,7 +1,6 @@
 import { SmsType, Smstat, type SmsMessage } from "@/src/api/types/sms";
 import type { PhoneContacts } from "@/src/contacts/contacts";
 import { isDeliveryReport } from "@/src/api/routes";
-import { str } from "@/src/api/utils";
 
 /** Pending, sent and failed messages are ours; NEW and READ are received. */
 export function isOutgoing(message: SmsMessage): boolean {
@@ -18,38 +17,21 @@ export function messageKey(message: SmsMessage): string {
 }
 
 export interface SmsThread {
+  /** See `phoneKey`. */
+  key: string;
   phone: string;
-  normalizedPhone: string;
   lastMessage: SmsMessage;
   unreadCount: number;
   count: number;
 }
 
 /**
- * Grouping key for a sender/recipient.
- *
- * Digits-bearing values (real numbers): last-9-digits so one contact maps
- * to one thread across the device's formats — "+233241234567" /
- * "233241234567" / "0241234567" all key to "241234567".
- *
- * Alphanumeric sender IDs (telecom/bank names like "MTN", "ABSA"): have no
- * (or too few) digits — key by the raw string, lowercased. Collapsing them
- * to "" would merge every named sender into one phantom thread (this was
- * the "most contacts missing" bug). Short codes ("4040") keep their digits
- * and group naturally.
+ * "+233241234567", "233241234567" and "0241234567" are one person. Numbers
+ * without a country code are Ghanaian, like the SIM.
  */
-export function normalizePhone(raw: unknown): string {
-  const s = str(raw).trim();
-  const digits = s.replace(/\D/g, "");
-  if (digits.length < 2) return s.toLowerCase(); // sender name or unusable
-  return digits.length > 9 ? digits.slice(-9) : digits;
-}
-
-/**
- * Unlike `normalizePhone`, keeps the country code, so a stranger abroad can't
- * take a contact's name. Numbers without one are Ghanaian, like the SIM.
- */
-export function contactKey(phone: string): string {
+export function phoneKey(phone: string): string {
+  const isName = /[^\d\s()+.-]/.test(phone);
+  if (isName) return phone.trim().toLowerCase();
   const number = phone.replace(/[^\d+]/g, "").replace(/^00/, "+");
   const ghana = /^(?:\+?2330?|0?)(\d{9})$/.exec(number);
   return ghana ? `233${ghana[1]}` : number.replace("+", "");
@@ -58,12 +40,12 @@ export function contactKey(phone: string): string {
 export function groupThreads(messages: SmsMessage[]): SmsThread[] {
   const map = new Map<string, SmsThread>();
   for (const m of messages) {
-    const norm = normalizePhone(m.Phone ?? "");
-    const existing = map.get(norm);
+    const key = phoneKey(m.Phone);
+    const existing = map.get(key);
     if (!existing) {
-      map.set(norm, {
+      map.set(key, {
+        key,
         phone: m.Phone,
-        normalizedPhone: norm,
         lastMessage: m,
         unreadCount: m.Smstat === 0 ? 1 : 0,
         count: 1,
@@ -88,7 +70,7 @@ export function filterThreads(
   return threads.filter(
     (t) =>
       t.phone.toLowerCase().includes(q) ||
-      contacts.get(contactKey(t.phone))?.name.toLowerCase().includes(q),
+      contacts.get(t.key)?.name.toLowerCase().includes(q),
   );
 }
 
@@ -127,15 +109,16 @@ export function matchSnippet(content: string, query: string): string {
  */
 export function threadMessages(
   messages: SmsMessage[],
-  phone: unknown,
+  phone: string,
 ): SmsMessage[] {
+  const key = phoneKey(phone);
   return messages
-    .filter((m) => phonesMatch(m.Phone, phone))
+    .filter((m) => phoneKey(m.Phone) === key)
     .sort((a, b) => a.time - b.time);
 }
 
-export function phonesMatch(a: unknown, b: unknown): boolean {
-  return normalizePhone(a) === normalizePhone(b);
+function phonesMatch(a: string, b: string): boolean {
+  return phoneKey(a) === phoneKey(b);
 }
 
 /** Codes and numbers worth one-tap copying: "482913", "+233241234567". */

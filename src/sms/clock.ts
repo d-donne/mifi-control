@@ -1,4 +1,4 @@
-import { messageKey, normalizePhone } from "@/components/sms/threads";
+import { messageKey } from "@/components/sms/threads";
 import { isDeliveryReport, smsTime } from "@/src/api/routes";
 import { Smstat, type SmsMessage } from "@/src/api/types/sms";
 import * as SecureStore from "expo-secure-store";
@@ -42,6 +42,12 @@ export async function loadOffsets(): Promise<Offsets> {
   return learned;
 }
 
+/** Looser than `phoneKey`, but the offsets already saved are stored under it. */
+function offsetKey(phone: string): string {
+  const digits = phone.replace(/\D/g, "");
+  return digits.length < 2 ? phone.trim().toLowerCase() : digits.slice(-9);
+}
+
 function isReceived(m: SmsMessage): boolean {
   return m.Smstat === Smstat.NEW || m.Smstat === Smstat.READ;
 }
@@ -73,7 +79,7 @@ export function learnOffsets(
   const newestStamp = new Map<string, string>();
   for (const m of previous) {
     if (!isReceived(m) || isDeliveryReport(m)) continue;
-    const key = normalizePhone(m.Phone);
+    const key = offsetKey(m.Phone);
     if (m.Date > (newestStamp.get(key) ?? "")) newestStamp.set(key, m.Date);
   }
   let changed = false;
@@ -82,9 +88,9 @@ export function learnOffsets(
     if (known.has(messageKey(m))) continue;
     // An old message missing from the previous fetch (a delete shifted the
     // pages) isn't an arrival; one sender's centre stamps in order.
-    if (m.Date <= (newestStamp.get(normalizePhone(m.Phone)) ?? "")) continue;
+    if (m.Date <= (newestStamp.get(offsetKey(m.Phone)) ?? "")) continue;
     const offset = measureOffset(m.Date, fetchedAt);
-    const key = normalizePhone(m.Phone);
+    const key = offsetKey(m.Phone);
     if (offset === null || !key || learned[key] === offset) continue;
     learned[key] = offset;
     changed = true;
@@ -102,7 +108,7 @@ export function applyOffsets(messages: SmsMessage[]): SmsMessage[] {
   const offsets = learned;
   return messages.map((m) => {
     if (!isReceived(m) || isDeliveryReport(m)) return m;
-    const offset = offsets[normalizePhone(m.Phone)];
+    const offset = offsets[offsetKey(m.Phone)];
     return offset === undefined ? m : { ...m, time: smsTime(m.Date, offset) };
   });
 }

@@ -1,4 +1,4 @@
-import { canReply, contactKey } from "@/components/sms/threads";
+import { canReply, phoneKey } from "@/components/sms/threads";
 import {
   Contact,
   ContactField,
@@ -12,7 +12,7 @@ export interface PhoneContact {
   phone: string;
 }
 
-/** Keyed by `contactKey`. */
+/** Keyed by `phoneKey`. */
 export type PhoneContacts = ReadonlyMap<string, PhoneContact>;
 
 interface ContactsState {
@@ -56,7 +56,7 @@ async function readContacts(): Promise<PhoneContacts> {
     if (!name) continue;
     for (const { number } of phones ?? []) {
       const phone = dialable(number ?? "");
-      const key = contactKey(phone);
+      const key = phoneKey(phone);
       if (canReply(phone) && !contacts.has(key)) {
         contacts.set(key, { name, phone });
       }
@@ -87,7 +87,7 @@ export async function askForContacts(): Promise<boolean> {
 }
 
 export function contactName(phone: string): string | undefined {
-  return useContacts.getState().contacts.get(contactKey(phone))?.name;
+  return useContacts.getState().contacts.get(phoneKey(phone))?.name;
 }
 
 export async function saveContact(phone: string): Promise<void> {
