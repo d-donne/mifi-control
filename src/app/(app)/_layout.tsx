@@ -50,6 +50,7 @@ export default function AppLayout() {
         <Stack.Screen name="settings/notifications" options={sheet} />
         <Stack.Screen name="settings/appearance" options={sheet} />
         <Stack.Screen name="settings/app" options={sheet} />
+        <Stack.Screen name="settings/account" options={sheet} />
       </Stack>
     </HiLinkProvider>
   );

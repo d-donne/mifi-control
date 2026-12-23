@@ -5,7 +5,7 @@ import {
 } from "@/components/settings/SettingsParts";
 import { formatDuration, num } from "@/src/api/utils";
 import { useDeviceInfo } from "@/src/hooks/useDeviceStatus";
-import { useSession } from "@/src/hooks/useSession";
+import { hostOf, useSession } from "@/src/hooks/useSession";
 
 export default function DeviceSheet() {
   const { data: device } = useDeviceInfo();
@@ -28,7 +28,7 @@ export default function DeviceSheet() {
       <Section title="Connection">
         <InfoRow
           label="Address"
-          value={credentials?.baseUrl.replace(/^https?:\/\//, "")}
+          value={credentials ? hostOf(credentials.baseUrl) : undefined}
         />
         <InfoRow label="Signed in as" value={credentials?.username} />
       </Section>

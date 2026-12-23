@@ -1,5 +1,4 @@
-import ConfirmDialog from "@/components/common/ConfirmDialog";
-import { ChevronRight, LogOut, Router } from "@/components/icons";
+import { ChevronRight, Router } from "@/components/icons";
 import PowerCard from "@/components/settings/PowerCard";
 import {
   AppCard,
@@ -8,8 +7,8 @@ import {
   NotificationsCard,
   WifiCard,
 } from "@/components/settings/SettingsCards";
+import SignOutButton from "@/components/settings/SignOutButton";
 import { Box } from "@/components/ui/box";
-import { Button, ButtonText } from "@/components/ui/button";
 import { Heading } from "@/components/ui/heading";
 import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
@@ -17,9 +16,7 @@ import { VStack } from "@/components/ui/vstack";
 import { formatDuration, num } from "@/src/api/utils";
 import { useAppColors } from "@/src/hooks/useAppColors";
 import { useDeviceInfo } from "@/src/hooks/useDeviceStatus";
-import { useSession } from "@/src/hooks/useSession";
 import { useRouter } from "expo-router";
-import { useState } from "react";
 import { ScrollView } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -56,8 +53,6 @@ function DeviceCard() {
 
 export default function Settings() {
   const colors = useAppColors();
-  const signOut = useSession((s) => s.signOut);
-  const [confirmingSignOut, setConfirmingSignOut] = useState(false);
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }}>
@@ -75,25 +70,9 @@ export default function Settings() {
 
           <PowerCard />
 
-          <Button
-            variant="outline"
-            size="lg"
-            className="rounded-full"
-            onPress={() => setConfirmingSignOut(true)}
-          >
-            <LogOut size={18} color={colors.destructive} />
-            <ButtonText className="text-destructive">Sign out</ButtonText>
-          </Button>
+          <SignOutButton />
         </VStack>
       </ScrollView>
-      <ConfirmDialog
-        isOpen={confirmingSignOut}
-        onClose={() => setConfirmingSignOut(false)}
-        title="Sign out?"
-        message="You'll need the MiFi's admin password to sign in again."
-        confirmLabel="Sign out"
-        onConfirm={() => void signOut()}
-      />
     </SafeAreaView>
   );
 }

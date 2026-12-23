@@ -101,7 +101,7 @@ export function sameCredentials(
   );
 }
 
-function hostOf(baseUrl: string): string {
+export function hostOf(baseUrl: string): string {
   return baseUrl.replace(/^https?:\/\//, "").replace(/\/$/, "");
 }
 
