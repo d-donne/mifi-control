@@ -10,7 +10,9 @@ const FORMER_KEY = "mifi.smsBackupPrefs";
 
 /** Android runs its own background tasks no more often than this. */
 export const SLOWEST_CHECK = 15;
-export const CHECK_MINUTES = [1, 5, SLOWEST_CHECK] as const;
+/** Every 10 seconds with the screen on. Must match `FASTEST` in WatchAlarm.kt. */
+export const FASTEST_CHECK = 0;
+export const CHECK_MINUTES = [FASTEST_CHECK, 1, 5, SLOWEST_CHECK] as const;
 export type CheckMinutes = (typeof CHECK_MINUTES)[number];
 
 export const STORAGE_LEFT = [50, 25, 10] as const;

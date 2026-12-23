@@ -8,7 +8,10 @@ export interface WatchRun {
 }
 
 interface MifiWatchModule {
-  /** Checks this often with the screen on; no more than every 3 minutes with it off. */
+  /**
+   * Checks this often with the screen on, 0 meaning every 10 seconds; no more
+   * than every 3 minutes with it off.
+   */
   start(baseUrl: string, minutes: number): void;
   stop(): void;
   /** Marks a full run as done; until then it's started again. */

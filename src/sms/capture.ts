@@ -28,7 +28,8 @@ export interface AllSms {
   error: Error | null;
   /** Without the archive, only the MiFi's own messages are listed. */
   archiveError: Error | null;
-  deferred: boolean;
+  /** See `FetchAllSmsResult`. */
+  heldUntil: number;
 }
 
 export interface Capture extends AllSms {
@@ -127,7 +128,7 @@ export function captureSms(client: HiLinkClient): Promise<Capture> {
       storage,
       error: inbox.error ?? sent.error,
       archiveError,
-      deferred: inbox.deferred || sent.deferred,
+      heldUntil: Math.max(inbox.heldUntil, sent.heldUntil),
       arrived: applyOffsets(merged.arrived).filter((m) => !isDeliveryReport(m)),
     };
   });

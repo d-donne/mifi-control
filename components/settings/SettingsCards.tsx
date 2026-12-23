@@ -31,8 +31,10 @@ import {
 } from "@/src/hooks/useMifiControls";
 import { usePalette } from "@/src/hooks/usePalette";
 import {
+  FASTEST_CHECK,
   useCheckMinutes,
   useNotificationPrefs,
+  type CheckMinutes,
 } from "@/src/notifications/prefs";
 import { PALETTE_IDS, PALETTES, type PaletteId } from "@/src/theme/palettes";
 import Constants from "expo-constants";
@@ -203,6 +205,12 @@ export function WifiCard() {
   );
 }
 
+function checkSummary(minutes: CheckMinutes): string {
+  if (minutes === FASTEST_CHECK) return "Checks about every 10 seconds";
+  if (minutes === 1) return "Checks about every minute";
+  return `Checks about every ${minutes} minutes`;
+}
+
 export function NotificationsCard() {
   const background = useNotificationPrefs((s) => s.background);
   const minutes = useCheckMinutes();
@@ -212,11 +220,7 @@ export function NotificationsCard() {
       icon={Bell}
       title="Notifications"
       summary={
-        !background
-          ? "Only while the app is open"
-          : minutes === 1
-            ? "Checks about every minute"
-            : `Checks about every ${minutes} minutes`
+        background ? checkSummary(minutes) : "Only while the app is open"
       }
       href="/settings/notifications"
     />

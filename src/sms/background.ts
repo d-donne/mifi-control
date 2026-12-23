@@ -1,6 +1,7 @@
 import { MifiWatch, WATCH_TASK, type WatchRun } from "@/modules/mifi-watch";
 import { HiLinkClient } from "@/src/api/main";
-import { getMonitoring } from "@/src/api/routes";
+import { getMonitoring, LONGEST_HOLD_MS } from "@/src/api/routes";
+import { sleep } from "@/src/api/utils";
 import { useSession } from "@/src/hooks/useSession";
 import { checkBattery } from "@/src/notifications/battery";
 import { notifyArrivals } from "@/src/notifications/sms";
@@ -9,7 +10,7 @@ import * as BackgroundTask from "expo-background-task";
 import * as TaskManager from "expo-task-manager";
 import { AppRegistry, AppState } from "react-native";
 import { syncBackup } from "./backup";
-import { captureSms } from "./capture";
+import { captureSms, type Capture } from "./capture";
 import { createQueue } from "./lock";
 
 const TASK = "sms-backup";
@@ -53,6 +54,12 @@ async function readBattery(client: HiLinkClient): Promise<void> {
     .catch(() => undefined);
 }
 
+async function announceTexts(client: HiLinkClient): Promise<Capture> {
+  const capture = await captureSms(client);
+  await notifyArrivals(capture.archiveError ? null : capture.arrived, capture);
+  return capture;
+}
+
 /** True once every message on the MiFi has been read and announced. */
 async function run(full: boolean): Promise<boolean> {
   if (AppState.currentState === "active") return false;
@@ -67,10 +74,14 @@ async function run(full: boolean): Promise<boolean> {
   }
   let caughtUp = false;
   if (client) {
-    const capture = await captureSms(client);
-    const { arrived, storage, error, archiveError, deferred } = capture;
-    await notifyArrivals(archiveError ? null : arrived, capture);
-    caughtUp = !error && !deferred;
+    let capture = await announceTexts(client);
+    const giveUpAt = Date.now() + LONGEST_HOLD_MS;
+    while (capture.heldUntil && capture.heldUntil < giveUpAt) {
+      await sleep(capture.heldUntil - Date.now());
+      capture = await announceTexts(client);
+    }
+    const { storage, error, heldUntil } = capture;
+    caughtUp = !error && !heldUntil;
     if (storage) await checkStorage(storage).catch(() => undefined);
     await readBattery(client);
   }

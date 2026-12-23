@@ -31,7 +31,7 @@ export function useAllSms() {
     refetchInterval: (query) => {
       const data = query.state.data;
       const settling =
-        data?.deferred ||
+        data?.heldUntil ||
         data?.messages.some((m) => m.Smstat === Smstat.PENDING);
       return settling ? 10_000 : 60_000;
     },

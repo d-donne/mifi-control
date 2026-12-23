@@ -9,6 +9,7 @@ import { VStack } from "@/components/ui/vstack";
 import { MifiWatch } from "@/modules/mifi-watch";
 import {
   CHECK_MINUTES,
+  FASTEST_CHECK,
   setNotificationPrefs,
   SLOWEST_CHECK,
   STORAGE_LEFT,
@@ -21,6 +22,19 @@ function setCheckMinutes(checkMinutes: CheckMinutes) {
   void setNotificationPrefs({ checkMinutes });
   if (checkMinutes < SLOWEST_CHECK && !MifiWatch?.isUnrestricted()) {
     MifiWatch?.requestUnrestricted();
+  }
+}
+
+function checkCost(checkMinutes: CheckMinutes): string {
+  switch (checkMinutes) {
+    case FASTEST_CHECK:
+      return "Every 3 minutes while the screen is off. Uses the most of this phone's battery.";
+    case 1:
+      return "Every 3 minutes while the screen is off. Uses more of this phone's battery.";
+    case SLOWEST_CHECK:
+      return "Android may wait longer while this phone is idle. Faster checks need its permission to run in the background.";
+    default:
+      return "Uses a little more of this phone's battery.";
   }
 }
 
@@ -83,17 +97,13 @@ export default function NotificationsSheet() {
             <Segmented
               options={CHECK_MINUTES.map((value) => ({
                 value,
-                label: `${value} min`,
+                label: value === FASTEST_CHECK ? "10 sec" : `${value} min`,
               }))}
               value={checkMinutes}
               onChange={setCheckMinutes}
             />
             <Text className="text-xs text-muted-foreground">
-              {checkMinutes === SLOWEST_CHECK
-                ? "Android may wait longer while this phone is idle. Faster checks need its permission to run in the background."
-                : checkMinutes === 1
-                  ? "Every 3 minutes while the screen is off. Uses the most of this phone's battery."
-                  : "Uses a little more of this phone's battery."}
+              {checkCost(checkMinutes)}
             </Text>
           </VStack>
         )}

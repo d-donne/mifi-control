@@ -159,9 +159,13 @@ export interface FetchAllSmsResult {
   pages: number;
   /** If a mid-loop page failed, the error that stopped it (non-fatal). */
   error: Error | null;
-  /** A multipart message was skipped while the device reassembles it. */
-  deferred: boolean;
+  /** When the multipart messages skipped here can be read; 0 if none were. */
+  heldUntil: number;
 }
+
+const REASSEMBLY_MS = 10_000;
+const MAX_STAMP_LEAD_MS = 60_000;
+export const LONGEST_HOLD_MS = MAX_STAMP_LEAD_MS + REASSEMBLY_MS;
 
 /**
  * Fetch every message in a box, paging until the device returns an empty
@@ -180,7 +184,7 @@ export async function fetchAllSms(
   const messages: SmsMessage[] = [];
   let pages = 0;
   let lastError: Error | null = null;
-  let deferred = false;
+  let heldUntil = 0;
 
   for (let page = 1; page <= maxPages; page++) {
     let res: SmsListResponse;
@@ -204,10 +208,10 @@ export async function fetchAllSms(
       if (
         m.SmsType === SmsTypeValues.MULTIPART &&
         m.time &&
-        age > -60_000 &&
-        age < 10_000
+        age > -MAX_STAMP_LEAD_MS &&
+        age < REASSEMBLY_MS
       ) {
-        deferred = true;
+        heldUntil = Math.max(heldUntil, m.time + REASSEMBLY_MS);
         continue;
       }
       messages.push(m);
@@ -216,7 +220,7 @@ export async function fetchAllSms(
     if (res.Messages.length < pageSize) break; // last, partial page
   }
 
-  return { messages, pages, error: lastError, deferred };
+  return { messages, pages, error: lastError, heldUntil };
 }
 
 export async function getSmsCount(client: HiLinkClient): Promise<SmsCount> {
